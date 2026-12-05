@@ -5,6 +5,7 @@
 #include "expression/constant.h"
 #include "pdag.h"
 
+#include "pcfb/count.h"
 #include "pcfb/threshold.h"
 
 #include <algorithm>
@@ -391,7 +392,8 @@ void add_arg(scram::core::Pdag *graph, const std::shared_ptr<scram::core::Gate> 
 }
 
 /// A pcfb ONES / ZEROS as a gate whose only argument is the PDAG constant (`Gate::MakeConstant`),
-/// which the kernels evaluate (`scram::mc::queue::kernel_connective`). Parents read it like any other
+/// which the executor computes as `ones` or `zeros` (`fuzzybits::mc::executor::compat::op_code_of`): its
+/// bitpacks are written once, by no kernel. Parents read it like any other
 /// gate, so the constant is never an argument beside others: `Gate::AddArg` of the constant is
 /// constant propagation, and is only right on a gate whose other arguments are all present (#259).
 std::shared_ptr<scram::core::Gate> constant_gate(std::shared_ptr<scram::core::Gate> gate, bool value) {
@@ -644,30 +646,29 @@ ReconstructedPdag pdag_from_circuit(const pcfb::ir::Circuit &circuit) {
             }
             return g;
         }
+        // At most k of n arguments are true iff at least n - k of their complements are, so neither form needs a
+        // NOT gate, which would be a pass of its own.
+        const auto complements_at_least = static_cast<int>(args.size() - std::min<std::size_t>(k, args.size()));
         if (opcode == pcfb::OpCode::BITWISE_ATMOST) {
-            auto inner = make_gate(graph, scram::core::kAtleast);
-            inner->min_number(static_cast<int>(k + 1));
+            auto g = make_gate(graph, scram::core::kAtleast);
+            g->min_number(complements_at_least);
             for (const auto &[b, inv] : args) {
-                add_arg(graph, inner, b, inv);
+                add_arg(graph, g, b, !inv);
             }
-            auto neg = make_gate(graph, scram::core::kNot);
-            neg->AddArg(inner, false);
-            return neg;
+            return g;
         }
         if (opcode == pcfb::OpCode::BITWISE_EXACTLY) {
             auto atleast = make_gate(graph, scram::core::kAtleast);
             atleast->min_number(static_cast<int>(k));
-            auto atleast_next = make_gate(graph, scram::core::kAtleast);
-            atleast_next->min_number(static_cast<int>(k + 1));
+            auto atmost = make_gate(graph, scram::core::kAtleast);
+            atmost->min_number(complements_at_least);
             for (const auto &[b, inv] : args) {
                 add_arg(graph, atleast, b, inv);
-                add_arg(graph, atleast_next, b, inv);
+                add_arg(graph, atmost, b, !inv);
             }
-            auto not_next = make_gate(graph, scram::core::kNot);
-            not_next->AddArg(atleast_next, false);
             auto both = make_gate(graph, scram::core::kAnd);
             both->AddArg(atleast, false);
-            both->AddArg(not_next, false);
+            both->AddArg(atmost, false);
             return both;
         }
 
@@ -707,9 +708,18 @@ ReconstructedPdag pdag_from_circuit(const pcfb::ir::Circuit &circuit) {
         }
         default: {
             const auto args = collect_args(op);
-            const std::uint32_t k = (op->args_type() == pcfb::OpArgs::KofNArgs && op->args_as_KofNArgs()) ? op->args_as_KofNArgs()->k() : 0;
+            std::uint32_t k = (op->args_type() == pcfb::OpArgs::KofNArgs && op->args_as_KofNArgs()) ? op->args_as_KofNArgs()->k() : 0;
+            auto opcode = op->opcode();
+            // MAJORITY and MINORITY are ATLEAST and ATMOST over their range (pcfb::count_bounds): the PDAG has at-least
+            // gates only, and ATMOST already reaches them through the complements.
+            if (opcode == pcfb::OpCode::BITWISE_MAJORITY || opcode == pcfb::OpCode::BITWISE_MINORITY) {
+                const auto range = pcfb::count_bounds(opcode, static_cast<std::uint32_t>(args.size())).value();
+                const bool majority = opcode == pcfb::OpCode::BITWISE_MAJORITY;
+                k = majority ? range.low : range.high;
+                opcode = majority ? pcfb::OpCode::BITWISE_ATLEAST : pcfb::OpCode::BITWISE_ATMOST;
+            }
             TensorBinding b;
-            b.gate = emit_simple(op->opcode(), args, k, output);
+            b.gate = emit_simple(opcode, args, k, output);
             attach_origin(b.gate, op, output);
             bind_output(output, std::move(b));
             break;

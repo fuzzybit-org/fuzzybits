@@ -1,4 +1,4 @@
-// Which backend AdaptiveCpp's JIT reflection reports inside a kernel (src/mc/prng/state128.h picks its multiply
+// Which backend AdaptiveCpp's JIT reflection reports inside a kernel (prng::mulhilo in src/mc/prng/prng.h picks its multiply
 // form from it). Build: acpp -O2 --acpp-targets=generic reflect.cpp -o reflect
 #include <cstdio>
 #include <sycl/sycl.hpp>
