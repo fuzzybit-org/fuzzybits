@@ -32,9 +32,8 @@
 namespace scram::mc::queue {
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-void layer_manager<bitpack_t_, prob_t_, size_t_>::gather_all_nodes(
-    const std::shared_ptr<core::Gate> &gate, std::vector<std::shared_ptr<core::Node>> &nodes,
-    std::unordered_map<std::int32_t, std::shared_ptr<core::Node>> &nodes_by_index) {
+void layer_manager<bitpack_t_, prob_t_, size_t_>::gather_all_nodes(const std::shared_ptr<core::Gate> &gate, std::vector<std::shared_ptr<core::Node>> &nodes,
+                                                                   std::unordered_map<std::int32_t, std::shared_ptr<core::Node>> &nodes_by_index) {
     if (gate->Visited())
         return;
     gate->Visit(1);
@@ -61,10 +60,9 @@ void layer_manager<bitpack_t_, prob_t_, size_t_>::gather_all_nodes(
 }
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-void layer_manager<bitpack_t_, prob_t_, size_t_>::layered_toposort(
-    core::Pdag *pdag, std::vector<std::shared_ptr<core::Node>> &nodes,
-    std::unordered_map<index_t_, std::shared_ptr<core::Node>> &nodes_by_index,
-    std::vector<std::vector<std::shared_ptr<core::Node>>> &nodes_by_layer) {
+void layer_manager<bitpack_t_, prob_t_, size_t_>::layered_toposort(core::Pdag *pdag, std::vector<std::shared_ptr<core::Node>> &nodes,
+                                                                   std::unordered_map<index_t_, std::shared_ptr<core::Node>> &nodes_by_index,
+                                                                   std::vector<std::vector<std::shared_ptr<core::Node>>> &nodes_by_layer) {
     // Ensure the graph has been topologically sorted, by layer/level
     core::pdag::LayeredTopologicalOrder(pdag);
     // TODO:: Add preprocessing rule for normalizing gates by input count
@@ -76,10 +74,7 @@ void layer_manager<bitpack_t_, prob_t_, size_t_>::layered_toposort(
     gather_all_nodes(pdag->root_ptr(), nodes, nodes_by_index);
 
     // Sort nodes by their order
-    std::sort(nodes.begin(), nodes.end(),
-              [](const std::shared_ptr<core::Node> &a, const std::shared_ptr<core::Node> &b) {
-                  return a->order() < b->order();
-              });
+    std::sort(nodes.begin(), nodes.end(), [](const std::shared_ptr<core::Node> &a, const std::shared_ptr<core::Node> &b) { return a->order() < b->order(); });
 
     size_t max_layer = nodes.back()->order(); // Since nodes are sorted
     nodes_by_layer.resize(max_layer + 1);
@@ -90,35 +85,34 @@ void layer_manager<bitpack_t_, prob_t_, size_t_>::layered_toposort(
 
     // For each layer, sort so that variables precede gates, and gates are sorted by their Gate::type()
     for (auto &layer : nodes_by_layer) {
-        std::sort(layer.begin(), layer.end(),
-                  [](const std::shared_ptr<core::Node> &lhs, const std::shared_ptr<core::Node> &rhs) {
-                      // Try casting to Variable
-                      auto varL = std::dynamic_pointer_cast<core::Variable>(lhs);
-                      auto varR = std::dynamic_pointer_cast<core::Variable>(rhs);
+        std::sort(layer.begin(), layer.end(), [](const std::shared_ptr<core::Node> &lhs, const std::shared_ptr<core::Node> &rhs) {
+            // Try casting to Variable
+            auto varL = std::dynamic_pointer_cast<core::Variable>(lhs);
+            auto varR = std::dynamic_pointer_cast<core::Variable>(rhs);
 
-                      // If one is a variable and the other is not, variable goes first
-                      if (varL && !varR)
-                          return true;
-                      if (!varL && varR)
-                          return false;
+            // If one is a variable and the other is not, variable goes first
+            if (varL && !varR)
+                return true;
+            if (!varL && varR)
+                return false;
 
-                      // Variables: sort by PDAG index. The previous comparator treated
-                      // all variables as equivalent, so std::sort's order among them
-                      // was unspecified. Index order is a deterministic function of the
-                      // PDAG (SAMPLE event_id after pcfb reconstruction) and makes
-                      // Philox event_idx = rank(index) on both the in-memory and
-                      // reconstructed paths. mc.bitpack_identity is independent: it
-                      // feeds fixed (event_idx, pdag_idx) counters, not this sort.
-                      if (varL && varR)
-                          return lhs->index() < rhs->index();
+            // Variables: sort by PDAG index. The previous comparator treated
+            // all variables as equivalent, so std::sort's order among them
+            // was unspecified. Index order is a deterministic function of the
+            // PDAG (SAMPLE event_id after pcfb reconstruction) and makes
+            // Philox event_idx = rank(index) on both the in-memory and
+            // reconstructed paths. mc.bitpack_identity is independent: it
+            // feeds fixed (event_idx, pdag_idx) counters, not this sort.
+            if (varL && varR)
+                return lhs->index() < rhs->index();
 
-                      // Otherwise, both must be gates. Compare by gate->type(), then index.
-                      auto gateL = std::dynamic_pointer_cast<core::Gate>(lhs);
-                      auto gateR = std::dynamic_pointer_cast<core::Gate>(rhs);
-                      if (gateL && gateR && gateL->type() != gateR->type())
-                          return gateL->type() < gateR->type();
-                      return lhs->index() < rhs->index();
-                  });
+            // Otherwise, both must be gates. Compare by gate->type(), then index.
+            auto gateL = std::dynamic_pointer_cast<core::Gate>(lhs);
+            auto gateR = std::dynamic_pointer_cast<core::Gate>(rhs);
+            if (gateL && gateR && gateL->type() != gateR->type())
+                return gateL->type() < gateR->type();
+            return lhs->index() < rhs->index();
+        });
     }
     LOG(DEBUG5) << "num_nodes: " << nodes.size();
     LOG(DEBUG5) << "num_layers: " << nodes_by_layer.size();
@@ -126,8 +120,7 @@ void layer_manager<bitpack_t_, prob_t_, size_t_>::layered_toposort(
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
 void layer_manager<bitpack_t_, prob_t_, size_t_>::gather_layer_nodes(
-    const std::vector<std::shared_ptr<core::Node>> &layer_nodes,
-    std::vector<std::shared_ptr<core::Variable>> &out_variables,
+    const std::vector<std::shared_ptr<core::Node>> &layer_nodes, std::vector<std::shared_ptr<core::Variable>> &out_variables,
     std::unordered_map<core::Connective, std::vector<std::shared_ptr<core::Gate>>> &out_gates_by_type) {
     out_variables.clear();
     out_gates_by_type.clear();
@@ -147,8 +140,8 @@ void layer_manager<bitpack_t_, prob_t_, size_t_>::gather_layer_nodes(
 }
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-void layer_manager<bitpack_t_, prob_t_, size_t_>::build_kernels_for_layer(
-    const std::vector<std::shared_ptr<core::Node>> &layer_nodes, const std::size_t layer_index) {
+void layer_manager<bitpack_t_, prob_t_, size_t_>::build_kernels_for_layer(const std::vector<std::shared_ptr<core::Node>> &layer_nodes,
+                                                                          const std::size_t layer_index) {
     // Step (1): Partition layer_nodes into Variables and gates_by_type
     std::vector<std::shared_ptr<core::Variable>> variables;
     std::unordered_map<core::Connective, std::vector<std::shared_ptr<core::Gate>>> gates_by_type;
@@ -156,17 +149,15 @@ void layer_manager<bitpack_t_, prob_t_, size_t_>::build_kernels_for_layer(
 
     // Step (2): Build a single kernel for all variables in this layer (if any)
     auto be_kernel = build_kernel_for_variables<index_t_, prob_t_, bitpack_t_, size_t_>(
-        variables, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-        device_basic_event_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
-        layer_index);
+        variables, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, device_basic_event_blocks_,
+        execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_, layer_index);
     // We could store or log “be_kernel” if we want direct reference, or just rely
     // on the global queueables_ list.
 
     // Step (3): Build one kernel per gate->type() in this layer
     auto gate_kernels = build_kernels_for_gates<index_t_, prob_t_, bitpack_t_, size_t_>(
-        gates_by_type, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-        allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-        execution_dependency_edges_, partition_ids_by_queueable_, layer_index);
+        gates_by_type, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+        device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_, layer_index);
 
     // Optionally do something with (be_kernel) and the (gate_kernels) vector.
     // The queueables_ container is updated in each subfunction, so
@@ -174,8 +165,7 @@ void layer_manager<bitpack_t_, prob_t_, size_t_>::build_kernels_for_layer(
 }
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-void layer_manager<bitpack_t_, prob_t_, size_t_>::map_nodes_by_layer(
-    const std::vector<std::vector<std::shared_ptr<core::Node>>> &nodes_by_layer) {
+void layer_manager<bitpack_t_, prob_t_, size_t_>::map_nodes_by_layer(const std::vector<std::vector<std::shared_ptr<core::Node>>> &nodes_by_layer) {
     for (std::size_t layer_index = 0; layer_index < nodes_by_layer.size(); ++layer_index) {
         // build kernels for nodes in this layer
         build_kernels_for_layer(nodes_by_layer[layer_index], layer_index);
@@ -183,8 +173,7 @@ void layer_manager<bitpack_t_, prob_t_, size_t_>::map_nodes_by_layer(
 }
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-event::tally<bitpack_t_>
-layer_manager<bitpack_t_, prob_t_, size_t_>::fetch_tally_for_event_with_index(const index_t_ evt_idx) {
+event::tally<bitpack_t_> layer_manager<bitpack_t_, prob_t_, size_t_>::fetch_tally_for_event_with_index(const index_t_ evt_idx) {
     event::tally<bitpack_t_> to_tally;
     if (!allocated_tally_events_by_index_.contains(evt_idx)) {
         LOG(ERROR) << "Unable to fetch tally for unknown event with index " << evt_idx;
@@ -204,8 +193,7 @@ layer_manager<bitpack_t_, prob_t_, size_t_>::fetch_tally_for_event_with_index(co
     return std::move(to_tally);
 }
 
-template <typename bitpack_t_, typename prob_t_, typename size_t_>
-std::size_t layer_manager<bitpack_t_, prob_t_, size_t_>::node_count() const {
+template <typename bitpack_t_, typename prob_t_, typename size_t_> std::size_t layer_manager<bitpack_t_, prob_t_, size_t_>::node_count() const {
     const auto num_nodes = pdag_nodes_.size();
     return num_nodes;
 }
@@ -278,8 +266,7 @@ inline std::string local_mem_type_name(const sycl::info::local_mem_type type) {
     return "unknown";
 }
 
-template <typename size_t__, typename bitpack_t__>
-device_description describe_device(const working_set<size_t__, bitpack_t__> &ws) {
+template <typename size_t__, typename bitpack_t__> device_description describe_device(const working_set<size_t__, bitpack_t__> &ws) {
     std::vector<int> aspects;
     aspects.reserve(ws.aspects.size());
     for (const auto aspect : ws.aspects) {
@@ -302,9 +289,7 @@ device_description describe_device(const working_set<size_t__, bitpack_t__> &ws)
         .max_work_item_dimensions = static_cast<std::uint32_t>(ws.max_work_item_dimensions),
         .max_work_item_sizes_1d = {.x = ws.max_work_item_sizes_1d[0], .y = 1, .z = 1},
         .max_work_item_sizes_2d = {.x = ws.max_work_item_sizes_2d[0], .y = ws.max_work_item_sizes_2d[1], .z = 1},
-        .max_work_item_sizes_3d = {.x = ws.max_work_item_sizes_3d[0],
-                                   .y = ws.max_work_item_sizes_3d[1],
-                                   .z = ws.max_work_item_sizes_3d[2]},
+        .max_work_item_sizes_3d = {.x = ws.max_work_item_sizes_3d[0], .y = ws.max_work_item_sizes_3d[1], .z = ws.max_work_item_sizes_3d[2]},
         .work_item_independent_forward_progress = ws.work_item_independent_forward_progress,
         .max_work_group_size = ws.max_work_group_size,
         .max_num_sub_groups = static_cast<std::uint32_t>(ws.max_num_sub_groups),
@@ -324,8 +309,7 @@ device_description describe_device(const working_set<size_t__, bitpack_t__> &ws)
 } // namespace
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-typename layer_manager<bitpack_t_, prob_t_, size_t_>::kernel_dag_description
-layer_manager<bitpack_t_, prob_t_, size_t_>::describe_kernel_dag() const {
+typename layer_manager<bitpack_t_, prob_t_, size_t_>::kernel_dag_description layer_manager<bitpack_t_, prob_t_, size_t_>::describe_kernel_dag() const {
     kernel_dag_description description;
     description.batch_size = sample_shape_.batch_size;
     description.bitpacks_per_batch = sample_shape_.bitpacks_per_batch;
@@ -390,8 +374,7 @@ layer_manager<bitpack_t_, prob_t_, size_t_>::describe_kernel_dag() const {
 }
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-typename layer_manager<bitpack_t_, prob_t_, size_t_>::execution_plan_description
-layer_manager<bitpack_t_, prob_t_, size_t_>::describe_execution_plan() const {
+typename layer_manager<bitpack_t_, prob_t_, size_t_>::execution_plan_description layer_manager<bitpack_t_, prob_t_, size_t_>::describe_execution_plan() const {
     std::unordered_map<index_t_, std::size_t> producing_partition_by_node;
     for (const auto &partition : execution_partitions_) {
         if (partition.kind == "tally") {
@@ -464,8 +447,7 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_>
     return queue_;
 }
 
-template <typename bitpack_t_, typename prob_t_, typename size_t_>
-sycl::queue layer_manager<bitpack_t_, prob_t_, size_t_>::pass(const size_t count) {
+template <typename bitpack_t_, typename prob_t_, typename size_t_> sycl::queue layer_manager<bitpack_t_, prob_t_, size_t_>::pass(const size_t count) {
     for (size_t i = 0; i < count; i++) {
         single_pass();
     }
@@ -481,8 +463,8 @@ event::tally<bitpack_t_> layer_manager<bitpack_t_, prob_t_, size_t_>::single_pas
 }
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-stats::TallyNodeMap &layer_manager<bitpack_t_, prob_t_, size_t_>::pass_wait_collect(
-    stats::TallyNodeMap &stats, const std::size_t total_passes, const std::size_t passes_between_waits) {
+stats::TallyNodeMap &layer_manager<bitpack_t_, prob_t_, size_t_>::pass_wait_collect(stats::TallyNodeMap &stats, const std::size_t total_passes,
+                                                                                    const std::size_t passes_between_waits) {
     /*
      * The purpose of this routine is to
      *  1. enqueue `total_passes` Monte-Carlo passes, potentially amounting to
@@ -535,8 +517,7 @@ stats::TallyNodeMap &layer_manager<bitpack_t_, prob_t_, size_t_>::collect_tallie
     return stats;
 }
 
-template <typename bitpack_t_, typename prob_t_, typename size_t_>
-layer_manager<bitpack_t_, prob_t_, size_t_>::~layer_manager() {
+template <typename bitpack_t_, typename prob_t_, typename size_t_> layer_manager<bitpack_t_, prob_t_, size_t_>::~layer_manager() {
     try {
         for (auto &block : device_basic_event_blocks_) {
             event::destroy_basic_event_block(queue_, block);
@@ -573,8 +554,7 @@ layer_manager<bitpack_t_, prob_t_, size_t_>::~layer_manager() {
  */
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-const scram::mef::Event *
-scram::mc::queue::layer_manager<bitpack_t_, prob_t_, size_t_>::get_mef_event(index_t_ event_id) const {
+const scram::mef::Event *scram::mc::queue::layer_manager<bitpack_t_, prob_t_, size_t_>::get_mef_event(index_t_ event_id) const {
     // Quick lookup of the core::Node pointer.
     auto it = pdag_nodes_by_index_.find(event_id);
     if (it == pdag_nodes_by_index_.end() || !(it->second)) {
@@ -588,27 +568,23 @@ scram::mc::queue::layer_manager<bitpack_t_, prob_t_, size_t_>::get_mef_event(ind
         // Variables are indexed starting from core::Pdag::kVariableStartIndex.
         const int adjusted_index = var->index() - core::Pdag::kVariableStartIndex;
         if (adjusted_index < 0) {
-            throw std::runtime_error("layer_manager::get_mef_event – invalid variable index computation for event_id " +
-                                     std::to_string(event_id));
+            throw std::runtime_error("layer_manager::get_mef_event – invalid variable index computation for event_id " + std::to_string(event_id));
         }
 
         // Access the index map that lives in the owning PDAG instance.
         const auto &basic_event_map = var->graph().basic_events();
         if (adjusted_index < 0 || static_cast<std::size_t>(adjusted_index) >= basic_event_map.size()) {
-            throw std::runtime_error("layer_manager::get_mef_event – BasicEvent not found for variable index " +
-                                     std::to_string(event_id));
+            throw std::runtime_error("layer_manager::get_mef_event – BasicEvent not found for variable index " + std::to_string(event_id));
         }
         return basic_event_map.at(adjusted_index);
     }
 
     // Unsupported node type – provide a clear diagnostic.
-    throw std::runtime_error(
-        "layer_manager::get_mef_event – resolution for non-variable nodes (gates / constants) is not implemented");
+    throw std::runtime_error("layer_manager::get_mef_event – resolution for non-variable nodes (gates / constants) is not implemented");
 }
 
 template <typename bitpack_t_, typename prob_t_, typename size_t_>
-layer_manager<bitpack_t_, prob_t_, size_t_>::layer_manager(core::Pdag *pdag, const size_t_ num_trials,
-                                                           const stats::TallyNodeMap &to_tally,
+layer_manager<bitpack_t_, prob_t_, size_t_>::layer_manager(core::Pdag *pdag, const size_t_ num_trials, const stats::TallyNodeMap &to_tally,
                                                            const std::size_t requested_trials_per_pass) {
     // create and sort layers
     layered_toposort(pdag, pdag_nodes_, pdag_nodes_by_index_, pdag_nodes_by_layer_);
@@ -627,10 +603,10 @@ layer_manager<bitpack_t_, prob_t_, size_t_>::layer_manager(core::Pdag *pdag, con
     }
 
     // now, add the tally nodes to the final layer, which is one large tally block.
-    build_tallies_for_layer<index_t_, prob_t_, bitpack_t_, size_t_>(
-        nodes_to_tally, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-        allocated_gates_by_index_, allocated_tally_events_by_index_, device_tally_blocks_, execution_partitions_,
-        execution_dependency_edges_, partition_ids_by_queueable_, pdag_nodes_by_layer_.size());
+    build_tallies_for_layer<index_t_, prob_t_, bitpack_t_, size_t_>(nodes_to_tally, queue_, sample_shape_, queueables_, queueables_by_index_,
+                                                                    allocated_basic_events_by_index_, allocated_gates_by_index_,
+                                                                    allocated_tally_events_by_index_, device_tally_blocks_, execution_partitions_,
+                                                                    execution_dependency_edges_, partition_ids_by_queueable_, pdag_nodes_by_layer_.size());
 
     // Log sample_shaper configuration
     LOG(DEBUG2) << sample_shaper_;

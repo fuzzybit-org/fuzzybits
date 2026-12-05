@@ -117,8 +117,7 @@ template <typename prob_t_, typename bitpack_t_, typename index_t_ = int32_t> st
 template <typename prob_t_, typename bitpack_t_, typename index_t_ = int32_t>
 inline std::ostream &operator<<(std::ostream &os, const event::basic_event<prob_t_, bitpack_t_, index_t_> &be) {
     os << "index= " << be.index << "  |  "
-       << "p(double)= " << std::scientific << std::setprecision(6)
-       << pcfb::threshold_to_probability(be.threshold, be.always_true) << "  |  "
+       << "p(double)= " << std::scientific << std::setprecision(6) << pcfb::threshold_to_probability(be.threshold, be.always_true) << "  |  "
        << "threshold= " << be.threshold << (be.always_true ? " (always true)" : "");
     return os;
 }
@@ -193,9 +192,7 @@ template <typename bitpack_t_> struct tally : device_tally<bitpack_t_> {
  * destroy_tally_event(queue, tally);
  * @endcode
  */
-template <typename bitpack_t_> void destroy_tally_event(const sycl::queue queue, device_tally<bitpack_t_> *event) {
-    sycl::free(event, queue);
-}
+template <typename bitpack_t_> void destroy_tally_event(const sycl::queue queue, device_tally<bitpack_t_> *event) { sycl::free(event, queue); }
 
 /**
  * @struct gate
@@ -288,8 +285,7 @@ template <typename bitpack_t_, typename size_t_> struct atleast_gate : gate<bitp
  * @param queue SYCL queue for memory deallocation
  * @param event Pointer to gate to destroy
  */
-template <typename bitpack_t_, typename size_t_>
-void destroy_gate(const sycl::queue queue, gate<bitpack_t_, size_t_> *gate) {
+template <typename bitpack_t_, typename size_t_> void destroy_gate(const sycl::queue queue, gate<bitpack_t_, size_t_> *gate) {
     sycl::free(gate->inputs, queue);
     sycl::free(gate, queue);
 }
@@ -342,9 +338,7 @@ struct basic_event_block : public node_block<basic_event<prob_t_, bitpack_t_, in
 template <typename prob_t_, typename bitpack_t_, typename index_t_ = int32_t>
 [[nodiscard]]
 basic_event_block<prob_t_, bitpack_t_, index_t_>
-create_basic_event_block(const sycl::queue &queue,
-                         const std::vector<std::pair<index_t_, prob_t_>> &indexed_probabilities,
-                         const std::size_t num_bitpacks) {
+create_basic_event_block(const sycl::queue &queue, const std::vector<std::pair<index_t_, prob_t_>> &indexed_probabilities, const std::size_t num_bitpacks) {
 
     const std::size_t num_events = indexed_probabilities.size();
 
@@ -488,10 +482,8 @@ template <typename bitpack_t_, typename size_t_> struct gate_block : public node
  */
 template <typename bitpack_t_, typename size_t_>
 [[nodiscard]]
-gate_block<bitpack_t_, size_t_>
-create_gate_block(const sycl::queue &queue,
-                  const std::vector<std::pair<std::vector<bitpack_t_ *>, size_t_>> &inputs_per_gate,
-                  const std::size_t num_bitpacks) {
+gate_block<bitpack_t_, size_t_> create_gate_block(const sycl::queue &queue, const std::vector<std::pair<std::vector<bitpack_t_ *>, size_t_>> &inputs_per_gate,
+                                                  const std::size_t num_bitpacks) {
     const std::size_t num_gates = inputs_per_gate.size();
 
     using gate_t = gate<bitpack_t_, size_t_>;
@@ -550,8 +542,7 @@ create_gate_block(const sycl::queue &queue,
  *   2. The shared output-buffer block
  *   3. The contiguous array of `gate` structures
  */
-template <typename bitpack_t_, typename size_t_>
-void destroy_gate_block(const sycl::queue &queue, gate_block<bitpack_t_, size_t_> &blk) {
+template <typename bitpack_t_, typename size_t_> void destroy_gate_block(const sycl::queue &queue, gate_block<bitpack_t_, size_t_> &blk) {
     if (blk.all_inputs) {
         sycl::free(blk.all_inputs, queue);
         blk.all_inputs = nullptr;
@@ -585,8 +576,7 @@ void destroy_gate_block(const sycl::queue &queue, gate_block<bitpack_t_, size_t_
  * somewhere *inside* this big allocation at an offset of
  * `gate_index * bitpacks_per_gate`.
  */
-template <typename bitpack_t_, typename size_t_>
-struct atleast_gate_block : public node_block<atleast_gate<bitpack_t_, size_t_>> {
+template <typename bitpack_t_, typename size_t_> struct atleast_gate_block : public node_block<atleast_gate<bitpack_t_, size_t_>> {
     /* contiguous device block that stores every gate’s computed output */
     bitpack_t_ *buffers = nullptr;
 
@@ -610,10 +600,9 @@ struct atleast_gate_block : public node_block<atleast_gate<bitpack_t_, size_t_>>
  */
 template <typename bitpack_t_, typename size_t_>
 [[nodiscard]]
-atleast_gate_block<bitpack_t_, size_t_>
-create_atleast_gate_block(const sycl::queue &queue,
-                          const std::vector<std::pair<std::vector<bitpack_t_ *>, size_t_>> &inputs_per_gate,
-                          const std::vector<size_t_> &atleast_per_gate, const std::size_t num_bitpacks) {
+atleast_gate_block<bitpack_t_, size_t_> create_atleast_gate_block(const sycl::queue &queue,
+                                                                  const std::vector<std::pair<std::vector<bitpack_t_ *>, size_t_>> &inputs_per_gate,
+                                                                  const std::vector<size_t_> &atleast_per_gate, const std::size_t num_bitpacks) {
     const std::size_t num_gates = inputs_per_gate.size();
 
     using gate_t = atleast_gate<bitpack_t_, size_t_>;
@@ -673,8 +662,7 @@ create_atleast_gate_block(const sycl::queue &queue,
  *   2. The shared output-buffer block
  *   3. The contiguous array of `gate` structures
  */
-template <typename bitpack_t_, typename size_t_>
-void destroy_atleast_gate_block(const sycl::queue &queue, atleast_gate_block<bitpack_t_, size_t_> &blk) {
+template <typename bitpack_t_, typename size_t_> void destroy_atleast_gate_block(const sycl::queue &queue, atleast_gate_block<bitpack_t_, size_t_> &blk) {
     if (blk.all_inputs) {
         sycl::free(blk.all_inputs, queue);
         blk.all_inputs = nullptr;

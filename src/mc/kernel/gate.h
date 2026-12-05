@@ -209,8 +209,7 @@ template <core::Connective OpType, typename bitpack_t_, typename size_t_> class 
      * auto nd_range = op::get_range(num_gates, local_range, sample_shape);
      * @endcode
      */
-    static sycl::nd_range<3> get_range(const size_t_ num_gates, const sycl::range<3> &local_range,
-                                       const event::sample_shape<size_t_> &sample_shape_) {
+    static sycl::nd_range<3> get_range(const size_t_ num_gates, const sycl::range<3> &local_range, const event::sample_shape<size_t_> &sample_shape_) {
         // Compute global range
         auto global_size_x = static_cast<size_t>(num_gates);
         auto global_size_y = static_cast<size_t>(sample_shape_.batch_size);
@@ -223,10 +222,9 @@ template <core::Connective OpType, typename bitpack_t_, typename size_t_> class 
 
         sycl::range<3> global_range(global_size_x, global_size_y, global_size_z);
 
-        LOG(INFO) << "kernel::optype<" << core::OpName.at(OpType) << ">::\tlocal_range{x,y,z}:(" << local_range[0]
-                  << ", " << local_range[1] << ", " << local_range[2] << ")\tglobal_range{x,y,z}:(" << global_range[0]
-                  << ", " << global_range[1] << ", " << global_range[2] << ")\tnum_gates:" << num_gates << " | "
-                  << sample_shape_;
+        LOG(INFO) << "kernel::optype<" << core::OpName.at(OpType) << ">::\tlocal_range{x,y,z}:(" << local_range[0] << ", " << local_range[1] << ", "
+                  << local_range[2] << ")\tglobal_range{x,y,z}:(" << global_range[0] << ", " << global_range[1] << ", " << global_range[2]
+                  << ")\tnum_gates:" << num_gates << " | " << sample_shape_;
         return {global_range, local_range};
     }
 
@@ -302,8 +300,7 @@ template <core::Connective OpType, typename bitpack_t_, typename size_t_> class 
         const auto bitpack_idx = static_cast<size_t_>(item.get_global_id(2));
 
         // Bounds checking
-        if (gate_idx >= this->gates_block_.count || batch_idx >= this->sample_shape_.batch_size ||
-            bitpack_idx >= this->sample_shape_.bitpacks_per_batch) {
+        if (gate_idx >= this->gates_block_.count || batch_idx >= this->sample_shape_.batch_size || bitpack_idx >= this->sample_shape_.bitpacks_per_batch) {
             return;
         }
 
@@ -354,8 +351,7 @@ template <core::Connective OpType, typename bitpack_t_, typename size_t_> class 
         // ---------------------------------------------------------------------
         // 3) If this is a negated op (NOT, NAND, NOR, XNOR), invert the result
         // ---------------------------------------------------------------------
-        if constexpr (OpType == core::Connective::kNand || OpType == core::Connective::kNor ||
-                      OpType == core::Connective::kNot) {
+        if constexpr (OpType == core::Connective::kNand || OpType == core::Connective::kNor || OpType == core::Connective::kNot) {
             result = ~result;
         }
 
@@ -468,8 +464,7 @@ template <typename bitpack_t_, typename size_t_> class op<core::Connective::kAtl
      * auto nd_range = op::get_range(num_gates, local_range, sample_shape);
      * @endcode
      */
-    static sycl::nd_range<3> get_range(const size_t_ num_gates, const sycl::range<3> &local_range,
-                                       const event::sample_shape<size_t_> &sample_shape_) {
+    static sycl::nd_range<3> get_range(const size_t_ num_gates, const sycl::range<3> &local_range, const event::sample_shape<size_t_> &sample_shape_) {
 
         /* ------------------------------------------------------------------
          *  Launch strategy (warp/ISA agnostic)
@@ -500,10 +495,9 @@ template <typename bitpack_t_, typename size_t_> class op<core::Connective::kAtl
 
         sycl::range<3> global_range(global_size_x, global_size_y, global_size_z);
 
-        LOG(INFO) << "kernel::op<kAtleast>:: local_range{x,y,z}:(" << new_local_range[0] << ", " << new_local_range[1]
-                  << ", " << new_local_range[2] << ")\tglobal_range{x,y,z}:(" << global_range[0] << ", "
-                  << global_range[1] << ", " << global_range[2] << ")\tnum_gates:" << num_gates << " | "
-                  << sample_shape_;
+        LOG(INFO) << "kernel::op<kAtleast>:: local_range{x,y,z}:(" << new_local_range[0] << ", " << new_local_range[1] << ", " << new_local_range[2]
+                  << ")\tglobal_range{x,y,z}:(" << global_range[0] << ", " << global_range[1] << ", " << global_range[2] << ")\tnum_gates:" << num_gates
+                  << " | " << sample_shape_;
         return {global_range, new_local_range};
     }
 
@@ -518,8 +512,7 @@ template <typename bitpack_t_, typename size_t_> class op<core::Connective::kAtl
         const auto bitpack_idx = static_cast<std::uint32_t>(item.get_group().get_group_id(2));
         const auto lane = item.get_local_id(2); // 0 … NUM_BITS-1
 
-        if (lane >= NUM_BITS || gate_idx >= gates_block_.count || batch_idx >= sample_shape_.batch_size ||
-            bitpack_idx >= sample_shape_.bitpacks_per_batch) {
+        if (lane >= NUM_BITS || gate_idx >= gates_block_.count || batch_idx >= sample_shape_.batch_size || bitpack_idx >= sample_shape_.bitpacks_per_batch) {
             return;
         }
 
@@ -552,14 +545,11 @@ template <typename bitpack_t_, typename size_t_> class op<core::Connective::kAtl
         bitpack_t_ result;
         if constexpr (sizeof(bitpack_t_) > sizeof(std::uint32_t)) {
             static_assert(sizeof(bitpack_t_) == 2 * sizeof(std::uint32_t));
-            const auto lo =
-                sycl::reduce_over_group(wg, static_cast<std::uint32_t>(my_bit), sycl::bit_or<std::uint32_t>());
-            const auto hi =
-                sycl::reduce_over_group(wg, static_cast<std::uint32_t>(my_bit >> 32), sycl::bit_or<std::uint32_t>());
+            const auto lo = sycl::reduce_over_group(wg, static_cast<std::uint32_t>(my_bit), sycl::bit_or<std::uint32_t>());
+            const auto hi = sycl::reduce_over_group(wg, static_cast<std::uint32_t>(my_bit >> 32), sycl::bit_or<std::uint32_t>());
             result = (static_cast<bitpack_t_>(hi) << 32) | static_cast<bitpack_t_>(lo);
         } else {
-            result = static_cast<bitpack_t_>(
-                sycl::reduce_over_group(wg, static_cast<std::uint32_t>(my_bit), sycl::bit_or<std::uint32_t>()));
+            result = static_cast<bitpack_t_>(sycl::reduce_over_group(wg, static_cast<std::uint32_t>(my_bit), sycl::bit_or<std::uint32_t>()));
         }
 
         /* Single thread (lane 0) writes the 64-bit result */

@@ -40,8 +40,7 @@ std::array<std::uint64_t, 64> uniforms_from_words(const std::array<state128, ber
     std::array<std::uint64_t, 64> u{};
     for (std::uint32_t k = 0; k < 64; ++k) {
         const state128 &g = w[k / 2];
-        const std::uint64_t r = k % 2 == 0 ? (std::uint64_t{g.x[0]} | (std::uint64_t{g.x[1]} << 32))
-                                           : (std::uint64_t{g.x[2]} | (std::uint64_t{g.x[3]} << 32));
+        const std::uint64_t r = k % 2 == 0 ? (std::uint64_t{g.x[0]} | (std::uint64_t{g.x[1]} << 32)) : (std::uint64_t{g.x[2]} | (std::uint64_t{g.x[3]} << 32));
         for (int j = 0; j < 64; ++j) {
             u[j] |= ((r >> j) & 1u) << (63 - k);
         }
@@ -102,12 +101,8 @@ TEST_CASE("Philox4x32-10 matches the Random123 known-answer vectors", "[mc][prng
     // Random123 kat_vectors, philox4x32 10.
     const std::array<kat, 3> kats{{
         {{{0u, 0u, 0u, 0u}}, {0u, 0u}, {{0x6627e8d5u, 0xe169c58du, 0xbc57ac4cu, 0x9b00dbd8u}}},
-        {{{0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu}},
-         {0xffffffffu, 0xffffffffu},
-         {{0x408f276du, 0x41c83b0eu, 0xa20bc7c6u, 0x6d5451fdu}}},
-        {{{0x243f6a88u, 0x85a308d3u, 0x13198a2eu, 0x03707344u}},
-         {0xa4093822u, 0x299f31d0u},
-         {{0xd16cfe09u, 0x94fdccebu, 0x5001e420u, 0x24126ea1u}}},
+        {{{0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu}}, {0xffffffffu, 0xffffffffu}, {{0x408f276du, 0x41c83b0eu, 0xa20bc7c6u, 0x6d5451fdu}}},
+        {{{0x243f6a88u, 0x85a308d3u, 0x13198a2eu, 0x03707344u}}, {0xa4093822u, 0x299f31d0u}, {{0xd16cfe09u, 0x94fdccebu, 0x5001e420u, 0x24126ea1u}}},
     }};
     for (const auto &k : kats) {
         const state128 out = philox::generate(k.counter, k.key);
@@ -202,8 +197,7 @@ TEST_CASE("the strided and lanes forms reproduce the reference bitpacks", "[mc][
     }
 }
 
-TEST_CASE("trials are Bernoulli(T / 2^64), uniform over bit positions and independent of neighbours",
-          "[mc][prng][statistics]") {
+TEST_CASE("trials are Bernoulli(T / 2^64), uniform over bit positions and independent of neighbours", "[mc][prng][statistics]") {
     constexpr std::uint32_t kPacks = 1u << 16; // 4 Mi trials per probability
     for (const double p : {0.5, 0.3125, 0.1, 0.01, 1e-3, 0.999}) {
         INFO("p=" << p);
@@ -216,9 +210,7 @@ TEST_CASE("trials are Bernoulli(T / 2^64), uniform over bit positions and indepe
             b[s] = bernoulli::sample(bernoulli::counter(4, 2, s, 0), threshold);
             c[s] = bernoulli::sample(bernoulli::counter(3, 1, s, 1), threshold);
         }
-        auto z_of = [](const double hits, const double n, const double q) {
-            return (hits - n * q) / std::sqrt(n * q * (1.0 - q));
-        };
+        auto z_of = [](const double hits, const double n, const double q) { return (hits - n * q) / std::sqrt(n * q * (1.0 - q)); };
 
         // Frequency.
         double ones = 0;

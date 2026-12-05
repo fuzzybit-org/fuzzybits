@@ -173,20 +173,17 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_> class tally {
      * // Actual local range will be (1, 16, 4)
      * @endcode
      */
-    static sycl::nd_range<3> get_range(const size_t_ num_tallies, const sycl::range<3> &local_range,
-                                       const event::sample_shape<size_t_> &shape) {
+    static sycl::nd_range<3> get_range(const size_t_ num_tallies, const sycl::range<3> &local_range, const event::sample_shape<size_t_> &shape) {
         auto new_local_range = local_range;
         new_local_range[0] = 1;
         const size_t global_size_x = (num_tallies + new_local_range[0] - 1) / new_local_range[0] * new_local_range[0];
-        const size_t global_size_y =
-            (shape.batch_size + new_local_range[1] - 1) / new_local_range[1] * new_local_range[1];
-        const size_t global_size_z =
-            (shape.bitpacks_per_batch + new_local_range[2] - 1) / new_local_range[2] * new_local_range[2];
+        const size_t global_size_y = (shape.batch_size + new_local_range[1] - 1) / new_local_range[1] * new_local_range[1];
+        const size_t global_size_z = (shape.bitpacks_per_batch + new_local_range[2] - 1) / new_local_range[2] * new_local_range[2];
         sycl::range<3> global_range(global_size_x, global_size_y, global_size_z);
 
-        LOG(INFO) << "kernel::tally_event::\tlocal_range{x,y,z}:(" << local_range[0] << ", " << local_range[1] << ", "
-                  << local_range[2] << ")\tglobal_range{x,y,z}:(" << global_range[0] << ", " << global_range[1] << ", "
-                  << global_range[2] << ")\tnum_tallies:" << num_tallies << " | " << shape;
+        LOG(INFO) << "kernel::tally_event::\tlocal_range{x,y,z}:(" << local_range[0] << ", " << local_range[1] << ", " << local_range[2]
+                  << ")\tglobal_range{x,y,z}:(" << global_range[0] << ", " << global_range[1] << ", " << global_range[2] << ")\tnum_tallies:" << num_tallies
+                  << " | " << shape;
         return {sycl::range<3>(global_size_x, global_size_y, global_size_z), new_local_range};
     }
 
@@ -236,8 +233,7 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_> class tally {
      * // tally.ci[1] ≈ 0.277 (95% CI upper bound)
      * @endcode
      */
-    template <typename prob_vec_t_>
-    static void update_tally_stats(event::tally<bitpack_t_> &tally, const prob_t_ &total_bits) {
+    template <typename prob_vec_t_> static void update_tally_stats(event::tally<bitpack_t_> &tally, const prob_t_ &total_bits) {
         const prob_t_ bernoulli_mean = static_cast<prob_t_>(tally.num_one_bits) / total_bits;
         const prob_t_ bernoulli_variance = bernoulli_mean * (1.0 - bernoulli_mean);
         const prob_t_ bernoulli_std_error = sycl::sqrt(bernoulli_variance / total_bits);
@@ -245,8 +241,8 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_> class tally {
         // Z-scores: first = 1.96 for ~95% CI, second = 2.58 for ~99% CI
         const auto z_scores = sycl::double2(1.959963984540054, 2.5758293035489004);
         const sycl::double2 margins = z_scores * bernoulli_std_error;
-        const prob_vec_t_ raw_confidence_intervals(bernoulli_mean - margins.x(), bernoulli_mean + margins.x(),
-                                                   bernoulli_mean - margins.y(), bernoulli_mean + margins.y());
+        const prob_vec_t_ raw_confidence_intervals(bernoulli_mean - margins.x(), bernoulli_mean + margins.x(), bernoulli_mean - margins.y(),
+                                                   bernoulli_mean + margins.y());
         const prob_vec_t_ clamped_cis = sycl::clamp(raw_confidence_intervals, 0.0, 1.0);
         tally.total_bits = total_bits;
         tally.mean = bernoulli_mean;
@@ -323,8 +319,7 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_> class tally {
         const size_t bitpack_id = item.get_global_id(2);
 
         // Bounds check
-        if (tally_idx >= tallies_block_.count || batch_idx >= sample_shape_.batch_size ||
-            bitpack_id >= sample_shape_.bitpacks_per_batch) {
+        if (tally_idx >= tallies_block_.count || batch_idx >= sample_shape_.batch_size || bitpack_id >= sample_shape_.bitpacks_per_batch) {
             return;
         }
 
@@ -335,23 +330,19 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_> class tally {
         // Use an intra-group reduction so we only do one atomic add per group.
         // 32-bit because Metal simdgroup reductions reject 64-bit integers; the sum is
         // bounded by bits_per_bitpack * work_group_size, far below 2^32.
-        const std::uint32_t group_sum =
-            sycl::reduce_over_group(item.get_group(), local_sum, sycl::plus<std::uint32_t>());
+        const std::uint32_t group_sum = sycl::reduce_over_group(item.get_group(), local_sum, sycl::plus<std::uint32_t>());
 
         // Have the group leader accumulate bit counts in global memory
         if (item.get_local_linear_id() == 0) {
 
             static constexpr std::size_t num_bits_in_dtype_ = sizeof(bitpack_t_) * 8;
-            const auto total_bits = static_cast<std::size_t>(iteration) *
-                                    static_cast<std::size_t>(sample_shape_.batch_size) *
-                                    static_cast<std::size_t>(sample_shape_.bitpacks_per_batch) *
-                                    static_cast<std::size_t>(num_bits_in_dtype_);
+            const auto total_bits = static_cast<std::size_t>(iteration) * static_cast<std::size_t>(sample_shape_.batch_size) *
+                                    static_cast<std::size_t>(sample_shape_.bitpacks_per_batch) * static_cast<std::size_t>(num_bits_in_dtype_);
 
             tallies_block_.data[tally_idx].total_bits = total_bits;
 
             auto atomic_one_bits =
-                sycl::atomic_ref<std::size_t, sycl::memory_order::relaxed, sycl::memory_scope::device,
-                                 sycl::access::address_space::global_space>(
+                sycl::atomic_ref<std::size_t, sycl::memory_order::relaxed, sycl::memory_scope::device, sycl::access::address_space::global_space>(
                     tallies_block_.data[tally_idx].num_one_bits);
             atomic_one_bits.fetch_add(static_cast<std::size_t>(group_sum));
         }
