@@ -116,13 +116,12 @@ inline range3_description describe_range3(const sycl::range<3> &range) {
 }
 
 template <typename size_t_, typename bitpack_t_>
-static kernel_partition_description make_kernel_partition_description(
-    const std::size_t layer, const std::string &kind, const std::string &connective,
-    const std::vector<std::int32_t> &node_indices, const std::vector<std::size_t> &dependency_partition_ids,
-    const sycl::range<3> &global_range, const sycl::range<3> &local_range,
-    const event::sample_shape<size_t_> &sample_shape, const std::size_t min_fan_in = 0,
-    const std::size_t max_fan_in = 0, const std::size_t total_fan_in = 0, const std::size_t positive_input_count = 0,
-    const std::size_t negated_input_count = 0) {
+static kernel_partition_description
+make_kernel_partition_description(const std::size_t layer, const std::string &kind, const std::string &connective,
+                                  const std::vector<std::int32_t> &node_indices, const std::vector<std::size_t> &dependency_partition_ids,
+                                  const sycl::range<3> &global_range, const sycl::range<3> &local_range, const event::sample_shape<size_t_> &sample_shape,
+                                  const std::size_t min_fan_in = 0, const std::size_t max_fan_in = 0, const std::size_t total_fan_in = 0,
+                                  const std::size_t positive_input_count = 0, const std::size_t negated_input_count = 0) {
     const range3_description logical_range{
         .x = node_indices.size(),
         .y = sample_shape.batch_size,
@@ -162,9 +161,8 @@ static kernel_partition_description make_kernel_partition_description(
     };
 }
 
-inline std::vector<std::size_t>
-dependency_partition_ids(const std::set<std::shared_ptr<queueable_base>> &dependencies,
-                         const std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable) {
+inline std::vector<std::size_t> dependency_partition_ids(const std::set<std::shared_ptr<queueable_base>> &dependencies,
+                                                         const std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable) {
     std::vector<std::size_t> ids;
     ids.reserve(dependencies.size());
     for (const auto &dependency : dependencies) {
@@ -178,8 +176,7 @@ dependency_partition_ids(const std::set<std::shared_ptr<queueable_base>> &depend
     return ids;
 }
 
-inline void append_dependency_edges(const std::vector<std::size_t> &source_partition_ids,
-                                    const std::size_t target_partition_id,
+inline void append_dependency_edges(const std::vector<std::size_t> &source_partition_ids, const std::size_t target_partition_id,
                                     std::vector<kernel_dependency_edge> &dependency_edges) {
     for (const auto source_partition_id : source_partition_ids) {
         dependency_edges.push_back({
@@ -190,12 +187,9 @@ inline void append_dependency_edges(const std::vector<std::size_t> &source_parti
     }
 }
 
-inline void
-register_kernel_partition(const std::shared_ptr<queueable_base> &queueable_partition,
-                          kernel_partition_description description,
-                          std::vector<kernel_partition_description> &execution_partitions,
-                          std::vector<kernel_dependency_edge> &dependency_edges,
-                          std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable) {
+inline void register_kernel_partition(const std::shared_ptr<queueable_base> &queueable_partition, kernel_partition_description description,
+                                      std::vector<kernel_partition_description> &execution_partitions, std::vector<kernel_dependency_edge> &dependency_edges,
+                                      std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable) {
     const std::size_t id = execution_partitions.size();
     description.id = id;
     append_dependency_edges(description.dependency_partition_ids, id, dependency_edges);
@@ -206,10 +200,9 @@ register_kernel_partition(const std::shared_ptr<queueable_base> &queueable_parti
 /// Basic-event sampling partition in sampler form `form_`. Reports its range as {events, 1, work-items per
 /// event} so the partition description keeps the 3-D shape of the other kernels.
 template <kernel::sampler_form form_, typename prob_t_, typename bitpack_t_, typename size_t_>
-static std::shared_ptr<queueable_base>
-make_basic_event_partition(sycl::queue &queue_, const event::basic_event_block<prob_t_, bitpack_t_> &event_block,
-                           const event::sample_shape<size_t_> &sample_shape_, sycl::range<3> &global_range,
-                           sycl::range<3> &local_range) {
+static std::shared_ptr<queueable_base> make_basic_event_partition(sycl::queue &queue_, const event::basic_event_block<prob_t_, bitpack_t_> &event_block,
+                                                                  const event::sample_shape<size_t_> &sample_shape_, sycl::range<3> &global_range,
+                                                                  sycl::range<3> &local_range) {
     using kernel_type = kernel::basic_event<prob_t_, bitpack_t_, size_t_, form_>;
     const kernel_type be_kernel(event_block, sample_shape_, queue_.get_device());
     const auto nd_range = be_kernel.get_range();
@@ -296,16 +289,14 @@ make_basic_event_partition(sycl::queue &queue_, const event::basic_event_block<p
  * @endcode
  */
 template <typename index_t_, typename prob_t_, typename bitpack_t_, typename size_t_>
-static std::shared_ptr<queueable_base> build_kernel_for_variables(
-    const std::vector<std::shared_ptr<core::Variable>> &variables_, sycl::queue &queue_,
-    const event::sample_shape<size_t_> &sample_shape_, std::vector<std::shared_ptr<queueable_base>> &queueables_,
-    std::unordered_map<index_t_, std::shared_ptr<queueable_base>> &queueables_by_index_,
-    std::unordered_map<index_t_, event::basic_event<prob_t_, bitpack_t_> *> &allocated_basic_events_by_index_,
-    std::vector<event::basic_event_block<prob_t_, bitpack_t_, index_t_>> &device_basic_event_blocks_,
-    std::vector<kernel_partition_description> &execution_partitions_,
-    std::vector<kernel_dependency_edge> &execution_dependency_edges_,
-    std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable_,
-    const std::size_t layer_index_) {
+static std::shared_ptr<queueable_base>
+build_kernel_for_variables(const std::vector<std::shared_ptr<core::Variable>> &variables_, sycl::queue &queue_,
+                           const event::sample_shape<size_t_> &sample_shape_, std::vector<std::shared_ptr<queueable_base>> &queueables_,
+                           std::unordered_map<index_t_, std::shared_ptr<queueable_base>> &queueables_by_index_,
+                           std::unordered_map<index_t_, event::basic_event<prob_t_, bitpack_t_> *> &allocated_basic_events_by_index_,
+                           std::vector<event::basic_event_block<prob_t_, bitpack_t_, index_t_>> &device_basic_event_blocks_,
+                           std::vector<kernel_partition_description> &execution_partitions_, std::vector<kernel_dependency_edge> &execution_dependency_edges_,
+                           std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable_, const std::size_t layer_index_) {
 
     if (variables_.empty()) {
         return nullptr;
@@ -323,13 +314,11 @@ static std::shared_ptr<queueable_base> build_kernel_for_variables(
         const core::Pdag::IndexMap<const mef::BasicEvent *> &events = variable->graph().basic_events();
         const mef::BasicEvent *event = events.at(var_unique_index_in_pdag_index_map);
         if (event == nullptr || !event->HasExpression()) {
-            throw std::runtime_error("basic event kernel: PDAG index " + std::to_string(var_unique_index) +
-                                     " has no point probability expression");
+            throw std::runtime_error("basic event kernel: PDAG index " + std::to_string(var_unique_index) + " has no point probability expression");
         }
         const double p = event->expression().value();
         if (!std::isfinite(p) || p < 0.0 || p > 1.0) {
-            throw std::runtime_error("basic event kernel: PDAG index " + std::to_string(var_unique_index) +
-                                     " point probability is not in [0, 1]");
+            throw std::runtime_error("basic event kernel: PDAG index " + std::to_string(var_unique_index) + " point probability is not in [0, 1]");
         }
 
         indexed_probabilities.push_back(std::pair<index_t_, prob_t_>{var_unique_index, static_cast<prob_t_>(p)});
@@ -348,22 +337,19 @@ static std::shared_ptr<queueable_base> build_kernel_for_variables(
 
     // 2) Create a contiguous block of basic_events
     using block_type = event::basic_event_block<prob_t_, bitpack_t_>;
-    block_type event_block = event::create_basic_event_block<prob_t_, bitpack_t_>(queue_, indexed_probabilities,
-                                                                                  sample_shape_.num_bitpacks());
+    block_type event_block = event::create_basic_event_block<prob_t_, bitpack_t_>(queue_, indexed_probabilities, sample_shape_.num_bitpacks());
 
     // 3) Build the basic_event kernel in the device's sampler form (both forms produce the same bitpacks)
     sycl::range<3> global_range{1, 1, 1};
     sycl::range<3> local_range{1, 1, 1};
-    const auto queueable_partition = kernel::sampler_form_for(queue_.get_device()) == kernel::sampler_form::lanes
-                                         ? make_basic_event_partition<kernel::sampler_form::lanes>(
-                                               queue_, event_block, sample_shape_, global_range, local_range)
-                                         : make_basic_event_partition<kernel::sampler_form::strided>(
-                                               queue_, event_block, sample_shape_, global_range, local_range);
-    register_kernel_partition(
-        queueable_partition,
-        make_kernel_partition_description<size_t_, bitpack_t_>(layer_index_, "basic_event", "sample", node_indices, {},
-                                                               global_range, local_range, sample_shape_),
-        execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_);
+    const auto queueable_partition =
+        kernel::sampler_form_for(queue_.get_device()) == kernel::sampler_form::lanes
+            ? make_basic_event_partition<kernel::sampler_form::lanes>(queue_, event_block, sample_shape_, global_range, local_range)
+            : make_basic_event_partition<kernel::sampler_form::strided>(queue_, event_block, sample_shape_, global_range, local_range);
+    register_kernel_partition(queueable_partition,
+                              make_kernel_partition_description<size_t_, bitpack_t_>(layer_index_, "basic_event", "sample", node_indices, {}, global_range,
+                                                                                     local_range, sample_shape_),
+                              execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_);
 
     // 4) Update allocated objects and queueables in the global maps
     for (auto i = 0; i < num_events_in_kernel; ++i) {
@@ -459,16 +445,13 @@ static std::shared_ptr<queueable_base> build_kernel_for_variables(
  */
 template <const core::Connective gate_type_, typename index_t_, typename prob_t_, typename bitpack_t_, typename size_t_>
 static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
-    const std::vector<std::shared_ptr<core::Gate>> &gates_, sycl::queue &queue_,
-    const event::sample_shape<size_t_> &sample_shape_, std::vector<std::shared_ptr<queueable_base>> &queueables_,
-    std::unordered_map<index_t_, std::shared_ptr<queueable_base>> &queueables_by_index_,
+    const std::vector<std::shared_ptr<core::Gate>> &gates_, sycl::queue &queue_, const event::sample_shape<size_t_> &sample_shape_,
+    std::vector<std::shared_ptr<queueable_base>> &queueables_, std::unordered_map<index_t_, std::shared_ptr<queueable_base>> &queueables_by_index_,
     const std::unordered_map<index_t_, event::basic_event<prob_t_, bitpack_t_> *> &allocated_basic_events_by_index_,
     std::unordered_map<index_t_, event::gate<bitpack_t_, size_t_> *> &allocated_gates_by_index_,
     std::vector<event::gate_block<bitpack_t_, size_t_>> &device_gate_blocks_,
-    std::vector<event::atleast_gate_block<bitpack_t_, size_t_>> &device_atleast_gate_blocks_,
-    std::vector<kernel_partition_description> &execution_partitions_,
-    std::vector<kernel_dependency_edge> &execution_dependency_edges_,
-    std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable_,
+    std::vector<event::atleast_gate_block<bitpack_t_, size_t_>> &device_atleast_gate_blocks_, std::vector<kernel_partition_description> &execution_partitions_,
+    std::vector<kernel_dependency_edge> &execution_dependency_edges_, std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable_,
     const std::size_t layer_index_) {
 
     if (gates_.empty()) {
@@ -476,9 +459,8 @@ static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
     }
 
     std::vector<index_t_> indices;
-    std::vector<std::pair<std::vector<bitpack_t_ *>, size_t_>>
-        inputs_by_gate_with_negated_offset; // positive and negated inputs, with a value for the offset at which the
-                                            // negatives begin
+    std::vector<std::pair<std::vector<bitpack_t_ *>, size_t_>> inputs_by_gate_with_negated_offset; // positive and negated inputs, with a value for the offset
+                                                                                                   // at which the negatives begin
     std::vector<size_t_> atleast_args_by_gate;
     std::set<std::shared_ptr<queueable_base>> layer_dependencies;
     std::size_t min_fan_in = std::numeric_limits<std::size_t>::max();
@@ -549,8 +531,7 @@ static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
         positive_input_count += num_positive_events;
         negated_input_count += num_negated_events;
         // merge these two vectors
-        positive_gate_inputs.insert(positive_gate_inputs.end(), negative_gate_inputs.begin(),
-                                    negative_gate_inputs.end());
+        positive_gate_inputs.insert(positive_gate_inputs.end(), negative_gate_inputs.begin(), negative_gate_inputs.end());
 
         std::pair<std::vector<bitpack_t_ *>, size_t_> gate_inputs(positive_gate_inputs, num_negated_events);
         inputs_by_gate_with_negated_offset.push_back(gate_inputs);
@@ -558,8 +539,7 @@ static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
 
     // 2) Create a contiguous array for these gates
     const size_t num_events_in_layer = indices.size();
-    const auto local_range =
-        working_set<size_t_, bitpack_t_>(queue_, num_events_in_layer, sample_shape_).compute_optimal_local_range_3d();
+    const auto local_range = working_set<size_t_, bitpack_t_>(queue_, num_events_in_layer, sample_shape_).compute_optimal_local_range_3d();
     std::vector<std::int32_t> node_indices;
     node_indices.reserve(indices.size());
     for (const auto index : indices) {
@@ -572,8 +552,8 @@ static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
     std::shared_ptr<queueable_base> queueable_partition;
 
     if constexpr (gate_type_ == core::Connective::kAtleast) {
-        auto gate_blk = event::create_atleast_gate_block<bitpack_t_, size_t_>(
-            queue_, inputs_by_gate_with_negated_offset, atleast_args_by_gate, sample_shape_.num_bitpacks());
+        auto gate_blk = event::create_atleast_gate_block<bitpack_t_, size_t_>(queue_, inputs_by_gate_with_negated_offset, atleast_args_by_gate,
+                                                                              sample_shape_.num_bitpacks());
         device_atleast_gate_blocks_.push_back(gate_blk);
 
         kernel_type typed_kernel(gate_blk, sample_shape_);
@@ -582,9 +562,8 @@ static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
         queueable_partition = std::make_shared<decltype(partition)>(partition);
         register_kernel_partition(queueable_partition,
                                   make_kernel_partition_description<size_t_, bitpack_t_>(
-                                      layer_index_, "gate", core::OpName.at(gate_type_), node_indices, dependency_ids,
-                                      nd_range.get_global_range(), nd_range.get_local_range(), sample_shape_,
-                                      min_fan_in == std::numeric_limits<std::size_t>::max() ? 0 : min_fan_in,
+                                      layer_index_, "gate", core::OpName.at(gate_type_), node_indices, dependency_ids, nd_range.get_global_range(),
+                                      nd_range.get_local_range(), sample_shape_, min_fan_in == std::numeric_limits<std::size_t>::max() ? 0 : min_fan_in,
                                       max_fan_in, total_fan_in, positive_input_count, negated_input_count),
                                   execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_);
 
@@ -594,8 +573,7 @@ static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
             queueables_by_index_[indices[i]] = queueable_partition;
         }
     } else {
-        auto gate_blk = event::create_gate_block<bitpack_t_, size_t_>(queue_, inputs_by_gate_with_negated_offset,
-                                                                      sample_shape_.num_bitpacks());
+        auto gate_blk = event::create_gate_block<bitpack_t_, size_t_>(queue_, inputs_by_gate_with_negated_offset, sample_shape_.num_bitpacks());
         device_gate_blocks_.push_back(gate_blk);
 
         kernel_type typed_kernel(gate_blk, sample_shape_);
@@ -604,9 +582,8 @@ static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
         queueable_partition = std::make_shared<decltype(partition)>(partition);
         register_kernel_partition(queueable_partition,
                                   make_kernel_partition_description<size_t_, bitpack_t_>(
-                                      layer_index_, "gate", core::OpName.at(gate_type_), node_indices, dependency_ids,
-                                      nd_range.get_global_range(), nd_range.get_local_range(), sample_shape_,
-                                      min_fan_in == std::numeric_limits<std::size_t>::max() ? 0 : min_fan_in,
+                                      layer_index_, "gate", core::OpName.at(gate_type_), node_indices, dependency_ids, nd_range.get_global_range(),
+                                      nd_range.get_local_range(), sample_shape_, min_fan_in == std::numeric_limits<std::size_t>::max() ? 0 : min_fan_in,
                                       max_fan_in, total_fan_in, positive_input_count, negated_input_count),
                                   execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_);
 
@@ -719,19 +696,16 @@ static std::shared_ptr<queueable_base> build_kernel_for_gates_of_type(
  * @endcode
  */
 template <typename index_t_, typename prob_t_, typename bitpack_t_, typename size_t_>
-static std::vector<std::shared_ptr<queueable_base>> build_kernels_for_gates(
-    const std::unordered_map<core::Connective, std::vector<std::shared_ptr<core::Gate>>> &gates_by_type,
-    sycl::queue &queue_, const event::sample_shape<size_t_> &sample_shape_,
-    std::vector<std::shared_ptr<queueable_base>> &queueables_,
-    std::unordered_map<index_t_, std::shared_ptr<queueable_base>> &queueables_by_index_,
-    const std::unordered_map<index_t_, event::basic_event<prob_t_, bitpack_t_> *> &allocated_basic_events_by_index_,
-    std::unordered_map<index_t_, event::gate<bitpack_t_, size_t_> *> &allocated_gates_by_index_,
-    std::vector<event::gate_block<bitpack_t_, size_t_>> &device_gate_blocks_,
-    std::vector<event::atleast_gate_block<bitpack_t_, size_t_>> &device_atleast_gate_blocks_,
-    std::vector<kernel_partition_description> &execution_partitions_,
-    std::vector<kernel_dependency_edge> &execution_dependency_edges_,
-    std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable_,
-    const std::size_t layer_index_) {
+static std::vector<std::shared_ptr<queueable_base>>
+build_kernels_for_gates(const std::unordered_map<core::Connective, std::vector<std::shared_ptr<core::Gate>>> &gates_by_type, sycl::queue &queue_,
+                        const event::sample_shape<size_t_> &sample_shape_, std::vector<std::shared_ptr<queueable_base>> &queueables_,
+                        std::unordered_map<index_t_, std::shared_ptr<queueable_base>> &queueables_by_index_,
+                        const std::unordered_map<index_t_, event::basic_event<prob_t_, bitpack_t_> *> &allocated_basic_events_by_index_,
+                        std::unordered_map<index_t_, event::gate<bitpack_t_, size_t_> *> &allocated_gates_by_index_,
+                        std::vector<event::gate_block<bitpack_t_, size_t_>> &device_gate_blocks_,
+                        std::vector<event::atleast_gate_block<bitpack_t_, size_t_>> &device_atleast_gate_blocks_,
+                        std::vector<kernel_partition_description> &execution_partitions_, std::vector<kernel_dependency_edge> &execution_dependency_edges_,
+                        std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable_, const std::size_t layer_index_) {
     std::vector<std::shared_ptr<queueable_base>> kernels;
     kernels.reserve(gates_by_type.size());
 
@@ -745,56 +719,55 @@ static std::vector<std::shared_ptr<queueable_base>> build_kernels_for_gates(
         switch (gate_type) {
         case core::kAnd:
             kernel = build_kernel_for_gates_of_type<core::kAnd, index_t_, prob_t_, bitpack_t_, size_t_>(
-                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-                allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-                execution_dependency_edges_, partition_ids_by_queueable_, layer_index_);
+                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+                device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
+                layer_index_);
             break;
         case core::kOr:
             kernel = build_kernel_for_gates_of_type<core::kOr, index_t_, prob_t_, bitpack_t_, size_t_>(
-                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-                allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-                execution_dependency_edges_, partition_ids_by_queueable_, layer_index_);
+                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+                device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
+                layer_index_);
             break;
         case core::kAtleast:
             kernel = build_kernel_for_gates_of_type<core::kAtleast, index_t_, prob_t_, bitpack_t_, size_t_>(
-                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-                allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-                execution_dependency_edges_, partition_ids_by_queueable_, layer_index_);
+                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+                device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
+                layer_index_);
             break;
         case core::kXor:
             kernel = build_kernel_for_gates_of_type<core::kXor, index_t_, prob_t_, bitpack_t_, size_t_>(
-                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-                allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-                execution_dependency_edges_, partition_ids_by_queueable_, layer_index_);
+                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+                device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
+                layer_index_);
             break;
         case core::kNot:
             kernel = build_kernel_for_gates_of_type<core::kNot, index_t_, prob_t_, bitpack_t_, size_t_>(
-                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-                allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-                execution_dependency_edges_, partition_ids_by_queueable_, layer_index_);
+                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+                device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
+                layer_index_);
             break;
         case core::kNand:
             kernel = build_kernel_for_gates_of_type<core::kNand, index_t_, prob_t_, bitpack_t_, size_t_>(
-                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-                allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-                execution_dependency_edges_, partition_ids_by_queueable_, layer_index_);
+                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+                device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
+                layer_index_);
             break;
         case core::kNor:
             kernel = build_kernel_for_gates_of_type<core::kNor, index_t_, prob_t_, bitpack_t_, size_t_>(
-                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-                allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-                execution_dependency_edges_, partition_ids_by_queueable_, layer_index_);
+                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+                device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
+                layer_index_);
             break;
         case core::kNull:
             kernel = build_kernel_for_gates_of_type<core::kNull, index_t_, prob_t_, bitpack_t_, size_t_>(
-                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_,
-                allocated_gates_by_index_, device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_,
-                execution_dependency_edges_, partition_ids_by_queueable_, layer_index_);
+                gates_, queue_, sample_shape_, queueables_, queueables_by_index_, allocated_basic_events_by_index_, allocated_gates_by_index_,
+                device_gate_blocks_, device_atleast_gate_blocks_, execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_,
+                layer_index_);
             break;
         default:
             // clang emits `ud2` for an unhandled Connective; throw instead.
-            throw std::runtime_error("unhandled PDAG connective in kernel builder: " +
-                                     std::to_string(static_cast<int>(gate_type)));
+            throw std::runtime_error("unhandled PDAG connective in kernel builder: " + std::to_string(static_cast<int>(gate_type)));
         }
         // Build exactly one kernel for gates of this type in the layer
         if (kernel) {
@@ -919,18 +892,16 @@ static std::vector<std::shared_ptr<queueable_base>> build_kernels_for_gates(
  * @endcode
  */
 template <typename index_t_, typename prob_t_, typename bitpack_t_, typename size_t_>
-static std::shared_ptr<queueable_base> build_tallies_for_layer(
-    const std::vector<std::shared_ptr<core::Node>> &nodes, sycl::queue &queue_,
-    const event::sample_shape<size_t_> &sample_shape_, std::vector<std::shared_ptr<queueable_base>> &queueables_,
-    std::unordered_map<index_t_, std::shared_ptr<queueable_base>> &queueables_by_index_,
-    const std::unordered_map<index_t_, event::basic_event<prob_t_, bitpack_t_> *> &allocated_basic_events_by_index_,
-    const std::unordered_map<index_t_, event::gate<bitpack_t_, size_t_> *> &allocated_gates_by_index_,
-    std::unordered_map<index_t_, event::device_tally<bitpack_t_> *> &allocated_tally_events_by_index_,
-    std::vector<event::tally_block<bitpack_t_>> &device_tally_blocks_,
-    std::vector<kernel_partition_description> &execution_partitions_,
-    std::vector<kernel_dependency_edge> &execution_dependency_edges_,
-    std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable_,
-    const std::size_t layer_index_) {
+static std::shared_ptr<queueable_base>
+build_tallies_for_layer(const std::vector<std::shared_ptr<core::Node>> &nodes, sycl::queue &queue_, const event::sample_shape<size_t_> &sample_shape_,
+                        std::vector<std::shared_ptr<queueable_base>> &queueables_,
+                        std::unordered_map<index_t_, std::shared_ptr<queueable_base>> &queueables_by_index_,
+                        const std::unordered_map<index_t_, event::basic_event<prob_t_, bitpack_t_> *> &allocated_basic_events_by_index_,
+                        const std::unordered_map<index_t_, event::gate<bitpack_t_, size_t_> *> &allocated_gates_by_index_,
+                        std::unordered_map<index_t_, event::device_tally<bitpack_t_> *> &allocated_tally_events_by_index_,
+                        std::vector<event::tally_block<bitpack_t_>> &device_tally_blocks_, std::vector<kernel_partition_description> &execution_partitions_,
+                        std::vector<kernel_dependency_edge> &execution_dependency_edges_,
+                        std::unordered_map<const queueable_base *, std::size_t> &partition_ids_by_queueable_, const std::size_t layer_index_) {
     // collect all events in this layer
     std::vector<index_t_> indices;
     std::vector<bitpack_t_ *> node_buffers;
@@ -984,15 +955,13 @@ static std::shared_ptr<queueable_base> build_tallies_for_layer(
     using kernel_type = kernel::tally<prob_t_, bitpack_t_, size_t_>;
     kernel_type tally_kernel(tally_blk, sample_shape_);
     const sycl::range<3> local_limits(1, 0, 0); // first dimension always needs to have just one
-    const auto local_range = working_set<size_t_, bitpack_t_>(queue_, num_events_in_layer, sample_shape_)
-                                 .compute_optimal_local_range_3d(local_limits);
+    const auto local_range = working_set<size_t_, bitpack_t_>(queue_, num_events_in_layer, sample_shape_).compute_optimal_local_range_3d(local_limits);
     const auto nd_range = tally_kernel.get_range(num_events_in_layer, local_range, sample_shape_);
     iterable_queueable<kernel_type, 3> tally_partition(queue_, tally_kernel, nd_range, layer_dependencies);
     auto queueable_partition = std::make_shared<decltype(tally_partition)>(tally_partition);
     register_kernel_partition(queueable_partition,
-                              make_kernel_partition_description<size_t_, bitpack_t_>(
-                                  layer_index_, "tally", "popcount", node_indices, dependency_ids,
-                                  nd_range.get_global_range(), nd_range.get_local_range(), sample_shape_),
+                              make_kernel_partition_description<size_t_, bitpack_t_>(layer_index_, "tally", "popcount", node_indices, dependency_ids,
+                                                                                     nd_range.get_global_range(), nd_range.get_local_range(), sample_shape_),
                               execution_partitions_, execution_dependency_edges_, partition_ids_by_queueable_);
 
     // store each event raw pointer in the identity/index map

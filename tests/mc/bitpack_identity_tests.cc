@@ -62,9 +62,7 @@ std::vector<bitpack_t> host_reference() {
     for (const auto &[event_idx, pdag_idx, p] : kEvents) {
         const auto threshold = pcfb::probability_to_threshold(p);
         for (std::uint32_t s = 0; s < kBatchSize * kBitpacksPerBatch; ++s) {
-            packs.push_back(p >= 1.0
-                                ? ~bitpack_t{0}
-                                : bernoulli::sample(bernoulli::counter(pdag_idx, event_idx, s, kIteration), threshold));
+            packs.push_back(p >= 1.0 ? ~bitpack_t{0} : bernoulli::sample(bernoulli::counter(pdag_idx, event_idx, s, kIteration), threshold));
         }
     }
     return packs;

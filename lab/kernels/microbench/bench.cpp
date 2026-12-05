@@ -114,9 +114,8 @@ int main(int argc, char **argv) {
     sycl::queue q{sycl::property::queue::enable_profiling{}};
     const auto dev = q.get_device();
     const std::size_t maxwg = dev.get_info<sycl::info::device::max_work_group_size>();
-    std::printf("device: %s | cpu=%d | max_wg=%zu | events=%zu bitpacks=%zu reps=%d p=%s\n",
-                dev.get_info<sycl::info::device::name>().c_str(), dev.is_cpu() ? 1 : 0, maxwg, o.events, o.bitpacks,
-                o.reps, o.pmode.c_str());
+    std::printf("device: %s | cpu=%d | max_wg=%zu | events=%zu bitpacks=%zu reps=%d p=%s\n", dev.get_info<sycl::info::device::name>().c_str(),
+                dev.is_cpu() ? 1 : 0, maxwg, o.events, o.bitpacks, o.reps, o.pmode.c_str());
 
     // Probabilities.
     std::vector<double> p(o.events);
@@ -160,16 +159,12 @@ int main(int argc, char **argv) {
     // Production 3D launch geometry (compute_optimal_local_range_3d_for_gpu).
     const auto log2maxwg = static_cast<unsigned>(std::log2(static_cast<double>(maxwg)));
     const auto wis = dev.get_info<sycl::info::device::max_work_item_sizes<3>>();
-    const unsigned lx2 = std::min<unsigned>(
-        static_cast<unsigned>(std::log2(closest_power_of_2(std::min<std::size_t>(E, wis[0])))), log2maxwg);
-    const unsigned lz2 = std::min<unsigned>(
-        static_cast<unsigned>(std::log2(closest_power_of_2(std::min<std::size_t>(B, wis[2])))), log2maxwg - lx2);
+    const unsigned lx2 = std::min<unsigned>(static_cast<unsigned>(std::log2(closest_power_of_2(std::min<std::size_t>(E, wis[0])))), log2maxwg);
+    const unsigned lz2 = std::min<unsigned>(static_cast<unsigned>(std::log2(closest_power_of_2(std::min<std::size_t>(B, wis[2])))), log2maxwg - lx2);
     const sycl::range<3> local3{std::size_t{1} << lx2, 1, std::size_t{1} << lz2};
-    const sycl::range<3> global3{(E + local3[0] - 1) / local3[0] * local3[0], 1,
-                                 (B + local3[2] - 1) / local3[2] * local3[2]};
+    const sycl::range<3> global3{(E + local3[0] - 1) / local3[0] * local3[0], 1, (B + local3[2] - 1) / local3[2] * local3[2]};
 
-    std::printf("prod local3=(%zu,%zu,%zu) global3=(%zu,%zu,%zu)\n", local3[0], local3[1], local3[2], global3[0],
-                global3[1], global3[2]);
+    std::printf("prod local3=(%zu,%zu,%zu) global3=(%zu,%zu,%zu)\n", local3[0], local3[1], local3[2], global3[0], global3[1], global3[2]);
     using Launch = std::function<sycl::event(std::uint32_t)>;
     std::map<std::string, Launch> launches;
 
@@ -449,8 +444,7 @@ int main(int argc, char **argv) {
             std::size_t bad = 0, checked = 0;
             for (std::size_t e = 0; e < E; e += std::max<std::size_t>(1, E / 16)) {
                 for (std::size_t s = 0; s < B; s += std::max<std::size_t>(1, B / 64)) {
-                    const lab::state128 base =
-                        lab::counter(h_pdag[e], static_cast<std::uint32_t>(e), static_cast<std::uint32_t>(s), 0);
+                    const lab::state128 base = lab::counter(h_pdag[e], static_cast<std::uint32_t>(e), static_cast<std::uint32_t>(s), 0);
                     std::uint64_t want;
                     if (is_prod) {
                         want = lab::sample_production<false>(base, h_thr32[e]);
@@ -494,8 +488,8 @@ int main(int argc, char **argv) {
             std::snprintf(buf, sizeof buf, " max|z|=%.2f", zmax);
             check += buf;
         }
-        std::printf("%-8s kernel_med=%9.3f ms  min=%9.3f  max=%9.3f  wall=%9.3f ms  %7.3f ns/bitpack  %s\n",
-                    name.c_str(), med, ms.front(), ms.back(), wall, ns_per_bp, check.c_str());
+        std::printf("%-8s kernel_med=%9.3f ms  min=%9.3f  max=%9.3f  wall=%9.3f ms  %7.3f ns/bitpack  %s\n", name.c_str(), med, ms.front(), ms.back(), wall,
+                    ns_per_bp, check.c_str());
         std::fflush(stdout);
     }
     sycl::free(out, q);

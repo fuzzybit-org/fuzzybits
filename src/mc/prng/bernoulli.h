@@ -30,8 +30,8 @@ inline constexpr std::uint32_t kMaxGenerations = 32;
 
 /// Philox counter base of a bitpack: (pdag_idx + 1, event_idx + 1, sample_idx + 1, (iteration + 1) << 6).
 /// The iteration field has 26 bits.
-[[gnu::always_inline]] inline state128 counter(const std::uint32_t pdag_idx, const std::uint32_t event_idx,
-                                               const std::uint32_t sample_idx, const std::uint32_t iteration) {
+[[gnu::always_inline]] inline state128 counter(const std::uint32_t pdag_idx, const std::uint32_t event_idx, const std::uint32_t sample_idx,
+                                               const std::uint32_t iteration) {
     return state128{{pdag_idx + 1u, event_idx + 1u, sample_idx + 1u, (iteration + 1u) << 6}};
 }
 
@@ -44,9 +44,7 @@ struct comparison {
     std::uint32_t eq1 = ~0u;
 
     [[nodiscard]] bool decided() const { return (eq0 | eq1) == 0u; }
-    [[nodiscard]] std::uint64_t bits() const {
-        return static_cast<std::uint64_t>(lt0) | (static_cast<std::uint64_t>(lt1) << 32);
-    }
+    [[nodiscard]] std::uint64_t bits() const { return static_cast<std::uint64_t>(lt0) | (static_cast<std::uint64_t>(lt1) << 32); }
 };
 
 /// One step: word (r0, r1) against T bit `t`, given as a mask of all ones or all zeros. A tied trial with a
@@ -71,8 +69,7 @@ template <typename V> [[gnu::always_inline]] inline void step(V &lt, V &eq, cons
 
 /// The bitpack for threshold T, with generation g's words given by `words(g)`: the evaluation every form
 /// below follows, separated from Philox so tests can supply the words.
-template <typename Words>
-[[gnu::always_inline]] inline std::uint64_t evaluate(const Words &words, const std::uint64_t threshold) {
+template <typename Words> [[gnu::always_inline]] inline std::uint64_t evaluate(const Words &words, const std::uint64_t threshold) {
     if (threshold == 0) {
         return 0;
     }
@@ -101,10 +98,9 @@ template <typename Words>
 /// GPU form: the bitpacks first, first + stride, ... below `end` of one event, one at a time. A decided
 /// bitpack is stored and the next one starts in the same loop iteration, so a sub-group pays for the mean
 /// number of generations per bitpack rather than the maximum over its work-items. Requires T > 0.
-[[gnu::always_inline]] inline void sample_strided(std::uint64_t *out, const std::uint32_t first,
-                                                  const std::uint32_t stride, const std::uint32_t end,
-                                                  const std::uint32_t pdag_idx, const std::uint32_t event_idx,
-                                                  const std::uint32_t iteration, const std::uint64_t threshold) {
+[[gnu::always_inline]] inline void sample_strided(std::uint64_t *out, const std::uint32_t first, const std::uint32_t stride, const std::uint32_t end,
+                                                  const std::uint32_t pdag_idx, const std::uint32_t event_idx, const std::uint32_t iteration,
+                                                  const std::uint64_t threshold) {
     std::uint32_t sample_idx = first;
     std::uint32_t g = 0;
     comparison s;
@@ -129,9 +125,8 @@ template <typename Words>
 /// when their body has no loop of data-dependent length, so this loop carries its own vector width.
 /// Requires T > 0.
 template <int W>
-[[gnu::always_inline]] inline void
-sample_lanes(std::uint64_t *out, const std::uint32_t valid, const std::uint32_t sample0, const std::uint32_t pdag_idx,
-             const std::uint32_t event_idx, const std::uint32_t iteration, const std::uint64_t threshold) {
+[[gnu::always_inline]] inline void sample_lanes(std::uint64_t *out, const std::uint32_t valid, const std::uint32_t sample0, const std::uint32_t pdag_idx,
+                                                const std::uint32_t event_idx, const std::uint32_t iteration, const std::uint64_t threshold) {
     using V = philox::u32xN<W>;
     V lane;
 #pragma unroll

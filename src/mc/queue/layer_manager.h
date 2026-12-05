@@ -334,8 +334,7 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_m
      * layer_manager::gather_all_nodes(root_gate, nodes, nodes_by_index);
      * @endcode
      */
-    static void gather_all_nodes(const std::shared_ptr<core::Gate> &gate,
-                                 std::vector<std::shared_ptr<core::Node>> &nodes,
+    static void gather_all_nodes(const std::shared_ptr<core::Gate> &gate, std::vector<std::shared_ptr<core::Node>> &nodes,
                                  std::unordered_map<index_t_, std::shared_ptr<core::Node>> &nodes_by_index);
 
     /**
@@ -384,10 +383,8 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_m
      * layer_manager::gather_layer_nodes(layer_nodes, variables, gates_by_type);
      * @endcode
      */
-    static void gather_layer_nodes(
-        const std::vector<std::shared_ptr<core::Node>> &layer_nodes,
-        std::vector<std::shared_ptr<core::Variable>> &out_variables,
-        std::unordered_map<core::Connective, std::vector<std::shared_ptr<core::Gate>>> &out_gates_by_type);
+    static void gather_layer_nodes(const std::vector<std::shared_ptr<core::Node>> &layer_nodes, std::vector<std::shared_ptr<core::Variable>> &out_variables,
+                                   std::unordered_map<core::Connective, std::vector<std::shared_ptr<core::Gate>>> &out_gates_by_type);
 
     /**
      * @brief Builds SYCL kernels for all nodes in a single layer
@@ -483,8 +480,7 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_m
      * @note Sample shape is optimized for the target SYCL device
      *
      */
-    layer_manager(core::Pdag *pdag, size_t_ num_trials, const stats::TallyNodeMap &to_tally,
-                  std::size_t requested_trials_per_pass);
+    layer_manager(core::Pdag *pdag, size_t_ num_trials, const stats::TallyNodeMap &to_tally, std::size_t requested_trials_per_pass);
 
     /**
      * @brief Submits all queued computations to the SYCL device
@@ -548,8 +544,7 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_m
      */
     event::tally<bitpack_t_> single_pass_and_tally(index_t_ evt_idx);
 
-    stats::TallyNodeMap &pass_wait_collect(stats::TallyNodeMap &stats, std::size_t total_passes = 1,
-                                           std::size_t passes_between_waits = 0);
+    stats::TallyNodeMap &pass_wait_collect(stats::TallyNodeMap &stats, std::size_t total_passes = 1, std::size_t passes_between_waits = 0);
 
     stats::TallyNodeMap &collect_tallies(stats::TallyNodeMap &stats);
 
@@ -585,8 +580,7 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_m
     //  Logging helpers – grant access to scram::log::layers::csv_pairs
     // ------------------------------------------------------------------
     template <typename bt_, typename pt_, typename st_>
-    friend std::vector<std::pair<std::string, std::string>>
-    scram::log::layers::csv_pairs(const scram::mc::queue::layer_manager<bt_, pt_, st_> &);
+    friend std::vector<std::pair<std::string, std::string>> scram::log::layers::csv_pairs(const scram::mc::queue::layer_manager<bt_, pt_, st_> &);
     /**
      * @brief Destructor that cleans up allocated device memory
      *
