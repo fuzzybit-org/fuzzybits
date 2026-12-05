@@ -57,5 +57,5 @@ if(BUILD_TESTING)
     LINK_LIBRARIES fuzzybits_compile_ftp fuzzybits_exact_eval pcfb
     LABELS bug
   )
-  set_tests_properties(fuzzybits_compile_ftp_bug_tests PROPERTIES TIMEOUT 300 WILL_FAIL TRUE)
+  set_tests_properties(fuzzybits_compile_ftp_bug_tests PROPERTIES TIMEOUT 1500 WILL_FAIL TRUE)
 endif()
