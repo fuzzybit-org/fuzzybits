@@ -37,7 +37,7 @@ pytestmark = [
 
 SERVER_SRC = Path(__file__).resolve().parents[1] / "src"
 CHINESE = Path(__file__).resolve().parents[3] / "input" / "Aralia" / "chinese.xml"
-STARTUP_S = 300.0
+STARTUP_S = 60.0
 # Shutdown must not wait for the calculation: CalculationSupervisor.stop() escalates to SIGKILL
 # only after 10 s, so a bound below that fails if SIGTERM no longer ends the calculation.
 SHUTDOWN_S = 8.0

@@ -125,7 +125,7 @@ TEST_CASE("C1 on a 1e5-node DAG of depth > 140 is fast, never adds edges and kee
         REQUIRE(report.edges_after <= report.edges_before);
     }
 #ifdef NDEBUG
-    REQUIRE(elapsed < 10.0);
+    REQUIRE(elapsed < 2.0);
 #endif
     require_same_targets(input, result, rng);
 
@@ -136,7 +136,7 @@ TEST_CASE("C1 on a 1e5-node DAG of depth > 140 is fast, never adds edges and kee
         REQUIRE(single.ok());
         REQUIRE(single.report.edges_after <= single.report.edges_before);
 #ifdef NDEBUG
-        REQUIRE(pass_elapsed < 2.5);
+        REQUIRE(pass_elapsed < 0.5);
 #endif
     }
 }
@@ -157,7 +157,7 @@ TEST_CASE("Passes traverse 1e5-deep chains without recursion", "[ir][pc][passes]
         const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         REQUIRE(result.ok());
 #ifdef NDEBUG
-        REQUIRE(elapsed < 2.5);
+        REQUIRE(elapsed < 0.5);
 #endif
         const auto top = result.output.targets()[0].node.raw();
         REQUIRE(result.output.op_codes()[top] == pc::op_code::and_gate);

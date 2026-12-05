@@ -76,7 +76,7 @@ def _run_in_pty(
     stdout_to_pipe: bool = True,
     interrupt_after: float | None = None,
     interrupt_on_output: bytes | None = None,
-    interrupt_timeout: float = 450.0,
+    interrupt_timeout: float = 90.0,
 ) -> tuple[bytes, int]:
     """Run `argv` with stderr on a pseudo-terminal of `cols` x `rows`; return its bytes.
 
