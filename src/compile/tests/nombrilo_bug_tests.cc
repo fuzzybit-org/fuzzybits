@@ -33,8 +33,7 @@ using compile::NombriloExportOptions;
 
 std::uint32_t lit(std::uint32_t var, bool pos = true) { return (var << 1) | (pos ? 1u : 0u); }
 
-NombriloCircuit make_circuit(std::uint32_t inputs, std::vector<std::uint32_t> ops,
-                             std::vector<std::vector<std::uint32_t>> kids,
+NombriloCircuit make_circuit(std::uint32_t inputs, std::vector<std::uint32_t> ops, std::vector<std::vector<std::uint32_t>> kids,
                              std::vector<std::pair<std::string, std::uint32_t>> names, std::vector<double> weights) {
     NombriloCircuit c;
     c.base_count = inputs;
@@ -97,9 +96,7 @@ std::vector<std::byte> read_bytes(std::filesystem::path const &path) {
     return out;
 }
 
-std::filesystem::path bug_fixture(std::string_view name) {
-    return std::filesystem::path(PROJECT_SOURCE_DIR) / "input" / "bugs" / "nombrilo" / name;
-}
+std::filesystem::path bug_fixture(std::string_view name) { return std::filesystem::path(PROJECT_SOURCE_DIR) / "input" / "bugs" / "nombrilo" / name; }
 
 // A safetensors file: little-endian u64 header length, the header JSON, the data.
 std::vector<std::byte> safetensors(std::string const &header, std::size_t data_bytes = 0) {
@@ -120,8 +117,7 @@ std::vector<std::byte> safetensors(std::string const &header, std::size_t data_b
 TEST_CASE("pcfb ATLEAST 0 and EXACTLY 0 survive export to nombrilo and back", "[bug][nombrilo][issue-291]") {
     for (const bool one_to_one : {false, true}) {
         for (const auto opcode : {pcfb::OpCode::BITWISE_ATLEAST, pcfb::OpCode::BITWISE_EXACTLY}) {
-            INFO((one_to_one ? "1:1 layout" : "general layout")
-                 << ", " << (opcode == pcfb::OpCode::BITWISE_ATLEAST ? "ATLEAST 0" : "EXACTLY 0"));
+            INFO((one_to_one ? "1:1 layout" : "general layout") << ", " << (opcode == pcfb::OpCode::BITWISE_ATLEAST ? "ATLEAST 0" : "EXACTLY 0"));
             pcfb::builder b;
             if (one_to_one) {
                 REQUIRE(b.add_op(pcfb::OpCode::BITWISE_ONES, {}));
@@ -192,8 +188,7 @@ TEST_CASE("--target overrides the queries restored from fuzzybits.pcfb.queries",
 // with no depth limit. 10^5 nested arrays (200 KB, far below the 16 MiB header limit) under an unknown key
 // of a tensor's info overflow the stack. `fzb compile` sniffs every non-FTP input this way, so any file can
 // crash it.
-TEST_CASE("a nombrilo header with 10^5 nested arrays is rejected, not a stack overflow",
-          "[bug][nombrilo][crash][issue-292]") {
+TEST_CASE("a nombrilo header with 10^5 nested arrays is rejected, not a stack overflow", "[bug][nombrilo][crash][issue-292]") {
     constexpr std::size_t depth = 100'000;
     std::string header = R"({"operators":{"dtype":"U32","shape":[0],"data_offsets":[0,0],"x":)";
     header.append(depth, '[');
@@ -287,8 +282,7 @@ std::vector<std::string> pcfb_strings(std::vector<std::byte> const &bytes) {
 // be read back by any reader (fzb run, fzb inspect, Python). The FTP writer checks its own output and fails with
 // io.pcfb.invalid-output; nombrilo_to_pcfb does not check, and `fzb compile model.safetensors` writes the
 // unreadable file with exit status 0.
-TEST_CASE("nombrilo import of a 6e5-node circuit writes a readable .pcfb or fails (#285)",
-          "[bug][nombrilo][pcfb][scale][issue-285]") {
+TEST_CASE("nombrilo import of a 6e5-node circuit writes a readable .pcfb or fails (#285)", "[bug][nombrilo][pcfb][scale][issue-285]") {
     constexpr std::uint32_t inputs = 300'000;
     std::vector<std::uint32_t> ops(inputs, compile::kNombriloOr);
     std::vector<std::vector<std::uint32_t>> kids;
@@ -298,8 +292,7 @@ TEST_CASE("nombrilo import of a 6e5-node circuit writes a readable .pcfb or fail
         const auto previous = gate == 0 ? lit(1) : lit(inputs + gate);
         kids.push_back({previous, lit(gate + 1)});
     }
-    const auto c = make_circuit(inputs, std::move(ops), std::move(kids), {{"top", lit(2 * inputs)}},
-                                std::vector<double>(inputs, 1.0e-3));
+    const auto c = make_circuit(inputs, std::move(ops), std::move(kids), {{"top", lit(2 * inputs)}}, std::vector<double>(inputs, 1.0e-3));
     std::array<std::byte, 32> sha{};
     NombriloCompileOptions options;
     options.target = "top";
@@ -318,12 +311,10 @@ TEST_CASE("nombrilo import of a 6e5-node circuit writes a readable .pcfb or fail
 // header must be UTF-8 JSON. nombrilo names are bytes (a U8 tensor) and FTP names may be Latin-1
 // (docs/ftp-input.md, Grammar: "bytes above 127"), and both are copied into the .pcfb unchanged; nombrilo export then
 // copies .pcfb names into its header unchanged.
-TEST_CASE("names that are not UTF-8 do not reach .pcfb strings or a nombrilo header",
-          "[bug][nombrilo][pcfb][utf8][issue-300]") {
+TEST_CASE("names that are not UTF-8 do not reach .pcfb strings or a nombrilo header", "[bug][nombrilo][pcfb][utf8][issue-300]") {
     SECTION("nombrilo import") {
         // One input named "POMPE-\xC9" (Latin-1 E-acute), gate g0 = OR(x).
-        const auto c =
-            make_circuit(1, {compile::kNombriloOr}, {{lit(1)}}, {{"POMPE-\xC9", lit(1)}, {"top", lit(2)}}, {0.25});
+        const auto c = make_circuit(1, {compile::kNombriloOr}, {{lit(1)}}, {{"POMPE-\xC9", lit(1)}, {"top", lit(2)}}, {0.25});
         NombriloCompileOptions options;
         options.target = "top";
         const auto bytes = to_pcfb(c, options);

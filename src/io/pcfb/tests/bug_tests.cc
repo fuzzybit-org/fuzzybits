@@ -48,8 +48,7 @@ using bytes_type = std::vector<std::byte>;
     pc::builder builder;
     const auto x = builder.add_basic_event(builder.add_literal_probability(0.1));
     const auto y = builder.add_basic_event(builder.add_literal_probability(0.2));
-    const auto first = builder.add_and(
-        {pc::edge_ref{.source = x}, pc::edge_ref{.source = x, .complement = true}, pc::edge_ref{.source = y}});
+    const auto first = builder.add_and({pc::edge_ref{.source = x}, pc::edge_ref{.source = x, .complement = true}, pc::edge_ref{.source = y}});
     (void)builder.add_target(first);
     auto sealed = std::move(builder).seal();
     REQUIRE(sealed.ok());
@@ -77,8 +76,8 @@ using bytes_type = std::vector<std::byte>;
 }
 
 [[nodiscard]] auto le32(const std::uint32_t value) -> std::vector<std::uint8_t> {
-    return {static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8U),
-            static_cast<std::uint8_t>(value >> 16U), static_cast<std::uint8_t>(value >> 24U)};
+    return {static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8U), static_cast<std::uint8_t>(value >> 16U),
+            static_cast<std::uint8_t>(value >> 24U)};
 }
 
 } // namespace
@@ -119,8 +118,7 @@ TEST_CASE("the writer writes, and the reader reads, a valid 6e5-node circuit (#2
 // io.pcfb.invalid-metadata and ignored, and every metadata entry is kept verbatim. A KeyValue whose union
 // type is set but whose value table is absent passes the FlatBuffer verifier and pcfb::validate; the reader
 // then dereferences the missing value (reader.cpp, readMetadata).
-TEST_CASE("pcfb reader: a metadata entry with a type and no value is not a crash",
-          "[bug][pcfb][read][crash][crash-null-metadata][issue-292]") {
+TEST_CASE("pcfb reader: a metadata entry with a type and no value is not a crash", "[bug][pcfb][read][crash][crash-null-metadata][issue-292]") {
     const auto model = unpack(requireWrite(mixedPolarityCircuit()));
     flatbuffers::FlatBufferBuilder fbb;
     std::vector<flatbuffers::Offset<::pcfb::SubCircuit>> subcircuits;
@@ -137,9 +135,8 @@ TEST_CASE("pcfb reader: a metadata entry with a type and no value is not a crash
     }
     // Type IntValue, value offset 0 (absent).
     metadata.push_back(::pcfb::CreateKeyValueDirect(fbb, "zz.no_value", ::pcfb::MetadataValue::IntValue));
-    const auto circuit = ::pcfb::CreateCircuit(fbb, fbb.CreateVector(subcircuits), fbb.CreateVector(buffers),
-                                               fbb.CreateString(model->name), 0, model->schema_version,
-                                               fbb.CreateVectorOfSortedTables(&metadata));
+    const auto circuit = ::pcfb::CreateCircuit(fbb, fbb.CreateVector(subcircuits), fbb.CreateVector(buffers), fbb.CreateString(model->name), 0,
+                                               model->schema_version, fbb.CreateVectorOfSortedTables(&metadata));
     fbb.Finish(circuit, ::pcfb::CircuitIdentifier());
     auto const *data = reinterpret_cast<std::byte const *>(fbb.GetBufferPointer());
     const bytes_type bytes(data, data + fbb.GetSize());
@@ -186,8 +183,7 @@ TEST_CASE("pcfb reader: compile.complement_tensors naming a tensor no operator w
 // Python's exact_pcfb_bytes/exact_pcfb_path, which do not validate first. It indexes its value table by
 // operator outputs and inputs without bounds checks, so a file whose operator writes tensor 1000 of 3 is an
 // out-of-bounds write. Expected: pcfb validation errors or ExactEvalError, not memory corruption.
-TEST_CASE("exact_probability rejects a file whose operator writes a tensor out of range",
-          "[bug][pcfb][exact][crash][crash-exact-bounds][issue-292]") {
+TEST_CASE("exact_probability rejects a file whose operator writes a tensor out of range", "[bug][pcfb][exact][crash][crash-exact-bounds][issue-292]") {
     ::pcfb::builder builder;
     auto always = builder.add_sample(1.0, "a", 1);
     auto other = builder.add_sample(0.5, "b", 2);
@@ -213,8 +209,7 @@ TEST_CASE("exact_probability rejects a file whose operator writes a tensor out o
 // type or range". compile.query.<i>.initiator_frequency is a query's weight in its frequency group, and the
 // writer refuses a negative or non-finite group weight (io.pcfb.invalid-query-group); the same value as
 // per-query metadata is read without a diagnostic.
-TEST_CASE("pcfb reader: a negative or non-finite initiator_frequency is invalid metadata",
-          "[bug][pcfb][read][issue-297]") {
+TEST_CASE("pcfb reader: a negative or non-finite initiator_frequency is invalid metadata", "[bug][pcfb][read][issue-297]") {
     for (const double frequency : {-1.0, std::numeric_limits<double>::quiet_NaN()}) {
         INFO("initiator_frequency " << frequency);
         ::pcfb::builder builder;

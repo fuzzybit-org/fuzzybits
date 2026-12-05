@@ -65,8 +65,7 @@ struct run_result final {
 [[nodiscard]] auto run_fzb(std::string const &arguments, std::filesystem::path const &scratch) -> run_result {
     const auto out_path = scratch / "fzb.out";
     const auto err_path = scratch / "fzb.err";
-    const auto command =
-        quoted(FZB_PATH) + " " + arguments + " > " + quoted(out_path.string()) + " 2> " + quoted(err_path.string());
+    const auto command = quoted(FZB_PATH) + " " + arguments + " > " + quoted(out_path.string()) + " 2> " + quoted(err_path.string());
 #ifdef _WIN32
     const int status = std::system(("cmd /S /C \"" + command + "\"").c_str());
 #else
@@ -85,13 +84,11 @@ struct compiled final {
 };
 
 // `fzb compile INPUT -o OUT --no-progress EXTRA`; bytes are empty when it failed.
-[[nodiscard]] auto compile(std::filesystem::path const &input, std::string const &extra,
-                           std::filesystem::path const &scratch) -> compiled {
+[[nodiscard]] auto compile(std::filesystem::path const &input, std::string const &extra, std::filesystem::path const &scratch) -> compiled {
     const auto output = scratch / "out.pcfb";
     std::filesystem::remove(output);
     compiled out;
-    out.run = run_fzb(
-        "compile " + quoted(input.string()) + " -o " + quoted(output.string()) + " --no-progress " + extra, scratch);
+    out.run = run_fzb("compile " + quoted(input.string()) + " -o " + quoted(output.string()) + " --no-progress " + extra, scratch);
     if (out.run.status == 0 && std::filesystem::exists(output)) {
         const auto text = read_file(output);
         out.bytes.resize(text.size());
@@ -111,15 +108,14 @@ struct compiled final {
     auto const *queries = (*circuit)->subcircuits()->Get(0)->queries();
     for (std::uint32_t index = 0; index < queries->size(); ++index) {
         auto const *query = queries->Get(index);
-        out[query->name() == nullptr ? std::string{} : query->name()->str()] =
-            fuzzybits::compile::exact_probability(*circuit, index);
+        out[query->name() == nullptr ? std::string{} : query->name()->str()] = fuzzybits::compile::exact_probability(*circuit, index);
     }
     return out;
 }
 
 // Requires a successful compile whose query `name` has exact probability `expected`.
-void require_query(std::filesystem::path const &input, std::string const &extra, std::string const &name,
-                   const double expected, std::filesystem::path const &scratch) {
+void require_query(std::filesystem::path const &input, std::string const &extra, std::string const &name, const double expected,
+                   std::filesystem::path const &scratch) {
     INFO("fzb compile " << input.filename().string() << " " << extra);
     const auto result = compile(input, extra, scratch);
     INFO("stdout: " << result.run.out << "\nstderr: " << result.run.err);
@@ -137,8 +133,7 @@ void require_query(std::filesystem::path const &input, std::string const &extra,
 // left (pdag.cc ProcessAtleastGateDuplicateArg: @(2,[x,x,z]) becomes z, not x): null-gate removal reaches it
 // at every level unless --keep-null, and the merge of equal gates at -c 2 (the default) and above. The
 // compiled file is a different, silently wrong function: 0.2 instead of 0.1, and 0.3 instead of 0.02.
-TEST_CASE("fzb compile MEF: at-least gates whose operands reach one event twice",
-          "[bug][mef][wrong-answer][issue-290]") {
+TEST_CASE("fzb compile MEF: at-least gates whose operands reach one event twice", "[bug][mef][wrong-answer][issue-290]") {
     const auto scratch = scratch_directory("atleast");
     SECTION("through a one-operand gate") {
         for (const auto *level : {"", "-c 0", "-c 1", "-c 8"}) {
@@ -169,15 +164,12 @@ TEST_CASE("fzb compile MEF: --watch on a NOR gate reports the gate", "[bug][mef]
 // TRUE, so G1 = B | (A & C) becomes B | C) and keeps the gate's MEF name; a watch on G1 then reads the simplified
 // function: 0.44 instead of 0.32. The OR-parent variant (TOP = A | G1, G1 = B & (A | C), where A is FALSE inside
 // the parent) reads 0.06 instead of 0.13, run by hand.
-TEST_CASE("fzb compile MEF: --watch on a gate simplified in its parent's context reports the gate",
-          "[bug][mef][wrong-answer][issue-290]") {
+TEST_CASE("fzb compile MEF: --watch on a gate simplified in its parent's context reports the gate", "[bug][mef][wrong-answer][issue-290]") {
     const auto scratch = scratch_directory("watch-context");
     for (const auto *level : {"-c 2", "-c 3", "-c 5", "-c 8"}) {
         SECTION(std::string("level ") + level) {
-            require_query(fixture("watch_gate_simplified_in_context.xml"), std::string("--watch G1 ") + level, "TOP",
-                          0.22, scratch);
-            require_query(fixture("watch_gate_simplified_in_context.xml"), std::string("--watch G1 ") + level, "G1",
-                          0.32, scratch);
+            require_query(fixture("watch_gate_simplified_in_context.xml"), std::string("--watch G1 ") + level, "TOP", 0.22, scratch);
+            require_query(fixture("watch_gate_simplified_in_context.xml"), std::string("--watch G1 ") + level, "G1", 0.32, scratch);
         }
     }
     std::filesystem::remove_all(scratch);
@@ -186,15 +178,12 @@ TEST_CASE("fzb compile MEF: --watch on a gate simplified in its parent's context
 // At -c 7 and 8, a negation on a reference to a gate (TOP = A & not G1) is pushed into the gate, which keeps its
 // MEF name, so a watch on G1 reports its complement: 0.94 instead of 0.06. OR and XOR gates behave the same
 // (0.56 for 0.44, 0.62 for 0.38), run by hand.
-TEST_CASE("fzb compile MEF: --watch on a gate referenced through not reports the gate",
-          "[bug][mef][wrong-answer][issue-290]") {
+TEST_CASE("fzb compile MEF: --watch on a gate referenced through not reports the gate", "[bug][mef][wrong-answer][issue-290]") {
     const auto scratch = scratch_directory("watch-complemented");
     for (const auto *level : {"-c 2", "-c 7", "-c 8"}) {
         SECTION(std::string("level ") + level) {
-            require_query(fixture("watch_complemented_gate.xml"), std::string("--watch G1 ") + level, "TOP", 0.47,
-                          scratch);
-            require_query(fixture("watch_complemented_gate.xml"), std::string("--watch G1 ") + level, "G1", 0.06,
-                          scratch);
+            require_query(fixture("watch_complemented_gate.xml"), std::string("--watch G1 ") + level, "TOP", 0.47, scratch);
+            require_query(fixture("watch_complemented_gate.xml"), std::string("--watch G1 ") + level, "G1", 0.06, scratch);
         }
     }
     std::filesystem::remove_all(scratch);
@@ -205,17 +194,14 @@ TEST_CASE("fzb compile MEF: --watch on a gate referenced through not reports the
 // and every gate below a target that folds to a constant goes with it. The watched function still exists and has
 // a value (0.2 and 0.1 here); a removed gate is a reference to another node or a constant, so its query can be
 // bound to that image (docs/IR-PC-REQUIREMENTS.md section 12, node maps of transforms).
-TEST_CASE("fzb compile MEF: --watch on a gate that preprocessing removes is answered, not refused",
-          "[bug][mef][issue-290]") {
+TEST_CASE("fzb compile MEF: --watch on a gate that preprocessing removes is answered, not refused", "[bug][mef][issue-290]") {
     const auto scratch = scratch_directory("watch-removed");
     for (const auto *level : {"-c 0", "-c 1", "", "-c 8"}) {
         SECTION(std::string("one-operand gate ") + level) {
-            require_query(fixture("watch_pass_through_gate.xml"), std::string("--watch G1 ") + level, "G1", 0.2,
-                          scratch);
+            require_query(fixture("watch_pass_through_gate.xml"), std::string("--watch G1 ") + level, "G1", 0.2, scratch);
         }
         SECTION(std::string("gate under a constant target ") + level) {
-            require_query(fixture("watch_gate_under_constant_top.xml"), std::string("--watch G1 ") + level, "G1", 0.1,
-                          scratch);
+            require_query(fixture("watch_gate_under_constant_top.xml"), std::string("--watch G1 ") + level, "G1", 0.1, scratch);
         }
     }
     std::filesystem::remove_all(scratch);
@@ -223,8 +209,7 @@ TEST_CASE("fzb compile MEF: --watch on a gate that preprocessing removes is answ
 
 // --target matches id, name or full path over a hash table and takes the first hit, so a bare name that two
 // fault trees use for private gates compiles one of them, chosen by hash order, without a diagnostic.
-TEST_CASE("fzb compile MEF: --target with a name two fault trees use is refused as ambiguous",
-          "[bug][mef][issue-290]") {
+TEST_CASE("fzb compile MEF: --target with a name two fault trees use is refused as ambiguous", "[bug][mef][issue-290]") {
     const auto scratch = scratch_directory("ambiguous");
     const auto result = compile(fixture("target_name_in_two_fault_trees.xml"), "--target TOP", scratch);
     INFO("stdout: " << result.run.out << "\nstderr: " << result.run.err);
@@ -261,12 +246,8 @@ TEST_CASE("fzb compile MEF: two top gates without --target are refused or both q
 TEST_CASE("fzb compile MEF: valid gates and distributions are compiled, not refused", "[bug][mef][issue-295]") {
     const auto scratch = scratch_directory("valid");
     SECTION("atleast min=1") { require_query(fixture("atleast_min_1.xml"), "", "TOP", 0.28, scratch); }
-    SECTION("atleast with min equal to the operand count") {
-        require_query(fixture("atleast_min_equals_operands.xml"), "", "TOP", 0.02, scratch);
-    }
-    SECTION("an event and its complement in one gate") {
-        require_query(fixture("event_and_its_complement.xml"), "", "TOP", 0.0, scratch);
-    }
+    SECTION("atleast with min equal to the operand count") { require_query(fixture("atleast_min_equals_operands.xml"), "", "TOP", 0.02, scratch); }
+    SECTION("an event and its complement in one gate") { require_query(fixture("event_and_its_complement.xml"), "", "TOP", 0.0, scratch); }
     SECTION("nand with one argument") { require_query(fixture("nand_one_operand.xml"), "", "TOP", 0.9, scratch); }
     SECTION("beta-deviate(1, 1)") { require_query(fixture("beta_deviate_uniform.xml"), "", "TOP", 0.55, scratch); }
     std::filesystem::remove_all(scratch);
@@ -278,8 +259,7 @@ TEST_CASE("fzb compile MEF: valid gates and distributions are compiled, not refu
 // without them (0.02, 0.02, 0.58355). docs/IR-PRA-REQUIREMENTS.md: unsupported constructs "must produce
 // diagnostics ..., not guessed formulas or probabilities". Applying them or refusing them is right; dropping them
 // is not.
-TEST_CASE("fzb compile MEF: substitutions with a source and alignments are applied or refused, never dropped",
-          "[bug][mef][wrong-answer][issue-299]") {
+TEST_CASE("fzb compile MEF: substitutions with a source and alignments are applied or refused, never dropped", "[bug][mef][wrong-answer][issue-299]") {
     const auto scratch = scratch_directory("ignored");
     const auto applied_or_refused = [&scratch](const char *name, const char *target, const double applied) {
         INFO(name);
@@ -293,9 +273,7 @@ TEST_CASE("fzb compile MEF: substitutions with a source and alignments are appli
     };
     SECTION("exchange-event substitution") { applied_or_refused("substitution_exchange_event.xml", "TOP", 0.1); }
     SECTION("recovery rule with a source") { applied_or_refused("substitution_recovery_with_source.xml", "TOP", 0.3); }
-    SECTION("alignment phase setting a house event") {
-        applied_or_refused("alignment_set_house_event.xml", "TOP", 1.0);
-    }
+    SECTION("alignment phase setting a house event") { applied_or_refused("alignment_set_house_event.xml", "TOP", 1.0); }
     std::filesystem::remove_all(scratch);
 }
 
@@ -319,26 +297,17 @@ TEST_CASE("fzb compile MEF: an expression with NaN is refused", "[bug][mef][issu
 //  - a repeated <constant value="true"/> or a repeated event in one gate (the duplicate-argument check);
 //  - GLM with failure rate 0, which is gamma exp(-mu t);
 //  - an alpha-factor group with only alpha_1, refused as "Expression requires 2 or more arguments".
-TEST_CASE("fzb compile MEF: more valid expressions, gates and CCF groups are compiled, not refused",
-          "[bug][mef][issue-295]") {
+TEST_CASE("fzb compile MEF: more valid expressions, gates and CCF groups are compiled, not refused", "[bug][mef][issue-295]") {
     const auto scratch = scratch_directory("valid-more");
     SECTION("sin") { require_query(fixture("expression_sin.xml"), "", "TOP", 0.479425538604203, scratch); }
     SECTION("cos") { require_query(fixture("expression_cos.xml"), "", "TOP", 1.0, scratch); }
     SECTION("or with one argument") { require_query(fixture("gate_or_one_operand.xml"), "", "TOP", 0.1, scratch); }
-    SECTION("mean with one argument") {
-        require_query(fixture("expression_mean_one_operand.xml"), "", "TOP", 0.3, scratch);
-    }
-    SECTION("add with one argument") {
-        require_query(fixture("expression_add_one_operand.xml"), "", "TOP", 0.3, scratch);
-    }
+    SECTION("mean with one argument") { require_query(fixture("expression_mean_one_operand.xml"), "", "TOP", 0.3, scratch); }
+    SECTION("add with one argument") { require_query(fixture("expression_add_one_operand.xml"), "", "TOP", 0.3, scratch); }
     SECTION("a repeated constant") { require_query(fixture("repeated_constant_operand.xml"), "", "TOP", 0.1, scratch); }
     SECTION("a repeated event") { require_query(fixture("repeated_event_operand.xml"), "", "TOP", 0.1, scratch); }
-    SECTION("GLM with failure rate 0") {
-        require_query(fixture("glm_zero_failure_rate.xml"), "", "TOP", 0.0367879441171442, scratch);
-    }
-    SECTION("alpha-factor group with alpha_1 only") {
-        require_query(fixture("alpha_factor_level_1_only.xml"), "", "TOP", 0.01, scratch);
-    }
+    SECTION("GLM with failure rate 0") { require_query(fixture("glm_zero_failure_rate.xml"), "", "TOP", 0.0367879441171442, scratch); }
+    SECTION("alpha-factor group with alpha_1 only") { require_query(fixture("alpha_factor_level_1_only.xml"), "", "TOP", 0.01, scratch); }
     std::filesystem::remove_all(scratch);
 }
 
@@ -364,8 +333,8 @@ TEST_CASE("fzb compile MEF: a 10^5-deep gate chain compiles", "[bug][mef][issue-
     xml << "<?xml version=\"1.0\"?>\n<opsa-mef><define-fault-tree name=\"FT\">\n";
     for (int index = 0; index < depth; ++index) {
         const char *kind = index % 2 == 0 ? "and" : "or";
-        xml << "<define-gate name=\"G" << index << "\"><" << kind << "><gate name=\"G" << index + 1
-            << "\"/><basic-event name=\"E" << index << "\"/></" << kind << "></define-gate>\n";
+        xml << "<define-gate name=\"G" << index << "\"><" << kind << "><gate name=\"G" << index + 1 << "\"/><basic-event name=\"E" << index << "\"/></" << kind
+            << "></define-gate>\n";
     }
     xml << "<define-gate name=\"G" << depth << "\"><basic-event name=\"E" << depth << "\"/></define-gate>\n";
     for (int index = 0; index <= depth; ++index) {
@@ -388,8 +357,7 @@ TEST_CASE("fzb compile MEF: a 10^5-deep gate chain compiles", "[bug][mef][issue-
 // 3.5e5 basic events (250 OR gates of 1,400 events each) is written, 88 MB with exit status 0, and then cannot be
 // read by any reader ("FlatBuffer verification failed"). The FTP writer checks its own output; the MEF writer
 // (src/compile/pcfb_writer.cc) does not. Expected: a readable file, or a compile that fails with a diagnostic.
-TEST_CASE("fzb compile MEF of 3.5e5 basic events writes a readable .pcfb or fails (#285)",
-          "[bug][mef][pcfb][scale][issue-285]") {
+TEST_CASE("fzb compile MEF of 3.5e5 basic events writes a readable .pcfb or fails (#285)", "[bug][mef][pcfb][scale][issue-285]") {
     const auto scratch = scratch_directory("size");
     constexpr int gates = 250;
     constexpr int fan_in = 1400;
@@ -408,8 +376,7 @@ TEST_CASE("fzb compile MEF of 3.5e5 basic events writes a readable .pcfb or fail
     }
     for (int gate = 0; gate < gates; ++gate) {
         for (int event = 0; event < fan_in; ++event) {
-            xml << "<define-basic-event name=\"E" << gate << '_' << event
-                << "\"><float value=\"1e-6\"/></define-basic-event>\n";
+            xml << "<define-basic-event name=\"E" << gate << '_' << event << "\"><float value=\"1e-6\"/></define-basic-event>\n";
         }
     }
     xml << "</define-fault-tree></opsa-mef>\n";
@@ -519,14 +486,12 @@ struct random_model final {
 
 [[nodiscard]] auto random_fault_tree(std::mt19937_64 &rng) -> random_model {
     static constexpr std::array<double, 8> kProbabilities{0.0, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0};
-    static constexpr std::array<const char *, 11> kKinds{"and", "or",  "atleast", "xor",         "not", "nand",
-                                                         "nor", "iff", "imply",   "cardinality", "null"};
+    static constexpr std::array<const char *, 11> kKinds{"and", "or", "atleast", "xor", "not", "nand", "nor", "iff", "imply", "cardinality", "null"};
     random_model model;
     const auto events = random::uniform(rng, 2, 6);
     for (std::uint64_t index = 0; index < events; ++index) {
-        model.probabilities.push_back(random::chance(rng, 0.25)
-                                          ? kProbabilities[random::uniform(rng, 0, 7)]
-                                          : 0.1 * static_cast<double>(random::uniform(rng, 1, 6)));
+        model.probabilities.push_back(random::chance(rng, 0.25) ? kProbabilities[random::uniform(rng, 0, 7)]
+                                                                : 0.1 * static_cast<double>(random::uniform(rng, 1, 6)));
     }
     for (std::uint64_t index = random::uniform(rng, 0, 2); index > 0; --index) {
         model.houses.push_back(random::chance(rng, 0.5));
@@ -567,8 +532,7 @@ struct random_model final {
             }
         } else if (gate.kind == "cardinality") {
             gate.low = static_cast<int>(random::uniform(rng, 0, static_cast<std::uint64_t>(n)));
-            gate.high = static_cast<int>(
-                random::uniform(rng, static_cast<std::uint64_t>(gate.low), static_cast<std::uint64_t>(n)));
+            gate.high = static_cast<int>(random::uniform(rng, static_cast<std::uint64_t>(gate.low), static_cast<std::uint64_t>(n)));
         }
         model.gates.push_back(std::move(gate));
     }
@@ -580,10 +544,7 @@ struct random_model final {
     out << "<?xml version=\"1.0\"?>\n<opsa-mef>\n<define-fault-tree name=\"FT\">\n";
     const auto reference = [&](char type, int index) {
         std::ostringstream tag;
-        tag << (type == 'e'   ? "<basic-event name=\"E"
-                : type == 'h' ? "<house-event name=\"H"
-                              : "<gate name=\"G")
-            << index << "\"/>";
+        tag << (type == 'e' ? "<basic-event name=\"E" : type == 'h' ? "<house-event name=\"H" : "<gate name=\"G") << index << "\"/>";
         return tag.str();
     };
     for (std::size_t index = 0; index < model.gates.size(); ++index) {
@@ -598,8 +559,7 @@ struct random_model final {
         } else if (gate.kind == "atleast") {
             out << "<atleast min=\"" << gate.low << "\">" << operands << "</atleast>";
         } else if (gate.kind == "cardinality") {
-            out << "<cardinality min=\"" << gate.low << "\" max=\"" << gate.high << "\">" << operands
-                << "</cardinality>";
+            out << "<cardinality min=\"" << gate.low << "\" max=\"" << gate.high << "\">" << operands << "</cardinality>";
         } else {
             out << '<' << gate.kind << '>' << operands << "</" << gate.kind << '>';
         }
@@ -607,12 +567,10 @@ struct random_model final {
     }
     out.precision(17);
     for (std::size_t index = 0; index < model.probabilities.size(); ++index) {
-        out << "<define-basic-event name=\"E" << index << "\"><float value=\"" << model.probabilities[index]
-            << "\"/></define-basic-event>\n";
+        out << "<define-basic-event name=\"E" << index << "\"><float value=\"" << model.probabilities[index] << "\"/></define-basic-event>\n";
     }
     for (std::size_t index = 0; index < model.houses.size(); ++index) {
-        out << "<define-house-event name=\"H" << index << "\"><constant value=\""
-            << (model.houses[index] ? "true" : "false") << "\"/></define-house-event>\n";
+        out << "<define-house-event name=\"H" << index << "\"><constant value=\"" << (model.houses[index] ? "true" : "false") << "\"/></define-house-event>\n";
     }
     out << "</define-fault-tree>\n</opsa-mef>\n";
     return out.str();
@@ -683,8 +641,7 @@ struct random_model final {
 // optimisations, so they may change the circuit but never a value. This is how the watch cases above were found.
 // On develop 201 of the 336 compiles fail: 183 watches refused at every level, -c 0 included, and 18 watched values
 // wrong from -c 1 (mostly complements). No target is wrong in these 24 models; the at-least case above is rarer.
-TEST_CASE("fzb compile MEF: random fault trees keep their truth-table values at every level",
-          "[bug][mef][wrong-answer][differential][issue-290]") {
+TEST_CASE("fzb compile MEF: random fault trees keep their truth-table values at every level", "[bug][mef][wrong-answer][differential][issue-290]") {
     const auto scratch = scratch_directory("differential");
     const std::vector<std::string> configurations{"-c 0",
                                                   "-c 1",
@@ -729,8 +686,7 @@ TEST_CASE("fzb compile MEF: random fault trees keep their truth-table values at 
         const auto input = scratch / ("model_" + std::to_string(round) + ".xml");
         std::ofstream(input, std::ios::binary) << to_xml(model);
         for (auto const &configuration : configurations) {
-            INFO("round " << round << ", fzb compile " << configuration << " --target G0" << watch << "\n"
-                          << to_xml(model));
+            INFO("round " << round << ", fzb compile " << configuration << " --target G0" << watch << "\n" << to_xml(model));
             const auto result = compile(input, configuration + " --target G0" + watch, scratch);
             INFO("stderr: " << result.run.err);
             ++checked;

@@ -150,8 +150,7 @@ using fuzzybits::api::diagnostic_list;
             }
             code = (code << 6U) | (next & 0x3FU);
         }
-        if ((follow == 2 && (code < 0x800 || (code >= 0xD800 && code <= 0xDFFF))) ||
-            (follow == 3 && (code < 0x10000 || code > 0x10FFFF))) {
+        if ((follow == 2 && (code < 0x800 || (code >= 0xD800 && code <= 0xDFFF))) || (follow == 3 && (code < 0x10000 || code > 0x10FFFF))) {
             return false;
         }
         index += follow + 1;
@@ -182,8 +181,7 @@ using fuzzybits::api::diagnostic_list;
 // compile ..., so a project can be validated and what the reader understood reviewed before compiling
 // it". inspect_project() reads the files in argument order, so with a duplicate import under the
 // default policy `last` it reports a different record and value than the one fzb compile uses.
-TEST_CASE("fzb inspect reads a multi-file project in sorted path order, as fzb compile does",
-          "[bug][ftp][inspect][issue-293]") {
+TEST_CASE("fzb inspect reads a multi-file project in sorted path order, as fzb compile does", "[bug][ftp][inspect][issue-293]") {
     const auto directory = bug_fixture("inspect_file_order");
     // Argument order b, a. Sorted, the project is a_tree.ftp (X = 0.1) then b_imports.ftp (X = 0.2).
     const std::vector<std::filesystem::path> inputs{directory / "b_imports.ftp", directory / "a_tree.ftp"};
@@ -235,8 +233,7 @@ TEST_CASE("fzb compile drops one file named by two spellings of its path", "[bug
 // PROCESS g1 name one gate." The file's `PROCESS top` and `0.1 x` resolve to TOP and X, but the same
 // spellings given to --target, --watch and --override are compared exactly (pra::model::find), so
 // they name nothing.
-TEST_CASE("--target, --watch and --override compare FTP names without regard to case",
-          "[bug][ftp][compile][issue-293]") {
+TEST_CASE("--target, --watch and --override compare FTP names without regard to case", "[bug][ftp][compile][issue-293]") {
     constexpr auto text = "TOP + G1 X\nG1 * Y Z\nENDTREE\nPROCESS top\nIMPORT\n0.1 X\n0.2 Y\n0.3 Z\n";
 
     SECTION("--target") {
@@ -274,8 +271,7 @@ TEST_CASE("--target, --watch and --override compare FTP names without regard to 
 // rejects it with io.pcfb.invalid-output. The R1 ir::pc limit is 2^32 - 2 nodes
 // (docs/IR-PC-REQUIREMENTS.md section 2); the compile should succeed, or be refused before writing
 // with a capacity diagnostic that names the limit.
-TEST_CASE("a frequency-mode compile at -c 0 of a 6.4e5-node lowering writes a valid .pcfb (#285)",
-          "[bug][ftp][frequency][pcfb][issue-285]") {
+TEST_CASE("a frequency-mode compile at -c 0 of a 6.4e5-node lowering writes a valid .pcfb (#285)", "[bug][ftp][frequency][pcfb][issue-285]") {
     const auto text = initiator_chain(10, 20000);
 
     {
@@ -303,9 +299,8 @@ TEST_CASE("a frequency-mode compile at -c 0 of a 6.4e5-node lowering writes a va
 TEST_CASE("fzb inspect reports every LIMIT value the reader accepts", "[bug][ftp][inspect][issue-294]") {
     for (const auto *limit : {"1.0D-12", "+1E-12", "1E-400"}) {
         INFO("LIMIT " << limit);
-        const std::vector<reader::source_text> sources{reader::source_text{
-            .path = "m.ftp",
-            .text = std::string("TOP + A\nENDTREE\nPROCESS TOP\nIMPORT\n0.1 A\nLIMIT ") + limit + "\n"}};
+        const std::vector<reader::source_text> sources{
+            reader::source_text{.path = "m.ftp", .text = std::string("TOP + A\nENDTREE\nPROCESS TOP\nIMPORT\n0.1 A\nLIMIT ") + limit + "\n"}};
         const auto inspected = ftp::inspect_sources(sources);
         INFO(render(inspected));
         REQUIRE(inspected.ok());
@@ -320,8 +315,7 @@ TEST_CASE("fzb inspect reports every LIMIT value the reader accepts", "[bug][ftp
 // decode that text as UTF-8, get invalid UTF-8 from a Latin-1 export.
 TEST_CASE("inspect and compile reports are valid UTF-8 for Latin-1 names", "[bug][ftp][json][issue-294]") {
     // 0xE9 is e-acute in Latin-1; alone it is not UTF-8.
-    const std::string text =
-        "**FTITLE: Syst\xE8me\nSYST\xC8ME + POMPE-\xC9\nENDTREE\nPROCESS SYST\xC8ME\nIMPORT\n0.1 POMPE-\xC9\n";
+    const std::string text = "**FTITLE: Syst\xE8me\nSYST\xC8ME + POMPE-\xC9\nENDTREE\nPROCESS SYST\xC8ME\nIMPORT\n0.1 POMPE-\xC9\n";
     const std::vector<reader::source_text> sources{reader::source_text{.path = "m.ftp", .text = text}};
 
     const auto inspected = ftp::inspect_sources(sources);
@@ -340,12 +334,10 @@ TEST_CASE("inspect and compile reports are valid UTF-8 for Latin-1 names", "[bug
 // hull objects reject unknown keys; override entries of the array form do not, so a misspelt `kind` is
 // dropped silently. A `kinds` string is split at commas (the CLI flag's syntax), so "probability,hull" is
 // accepted as both kinds.
-TEST_CASE("the config document rejects unknown override keys and a comma list as kinds",
-          "[bug][ftp][config][issue-294]") {
+TEST_CASE("the config document rejects unknown override keys and a comma list as kinds", "[bug][ftp][config][issue-294]") {
     constexpr auto text = "TOP + P Q\nENDTREE\nPROCESS TOP\nIMPORT\n0.1 P\n0.2 Q\n";
     SECTION("override entry with an unknown key") {
-        const auto compiled =
-            compile_text(text, config_options(R"({"overrides": [{"name": "P", "value": 1, "knd": "gate"}]})"));
+        const auto compiled = compile_text(text, config_options(R"({"overrides": [{"name": "P", "value": 1, "knd": "gate"}]})"));
         INFO(render(compiled.diagnostics()));
         CHECK(has_code(compiled.diagnostics(), "compile.ftp.invalid-config"));
     }
@@ -362,8 +354,7 @@ TEST_CASE("the config document rejects unknown override keys and a comma list as
 // two key by key (compile.cpp, `add`), so a target whose own hull object sets only `literals` still gets
 // the top-level `max_initiators` and its query is ANDed with the initiator rule.
 TEST_CASE("a target's hull object replaces the top-level hull object", "[bug][ftp][config][issue-294]") {
-    const auto text = read_fixture_text(std::filesystem::path(PROJECT_SOURCE_DIR) / "input" / "ftp" / "conformance" /
-                                        "initiator_rule" / "model.ftp");
+    const auto text = read_fixture_text(std::filesystem::path(PROJECT_SOURCE_DIR) / "input" / "ftp" / "conformance" / "initiator_rule" / "model.ftp");
     ftp::options options;
     options.config = R"({"initiator_values": "probability", "kinds": "hull",
                          "hull": {"literals": "plain", "max_initiators": 1},
@@ -384,9 +375,7 @@ TEST_CASE("content detection finds every ENDTREE line the reader accepts", "[bug
     const auto scratch = std::filesystem::temp_directory_path() / "fuzzybits-compile-ftp-bug-detect";
     std::filesystem::remove_all(scratch);
     std::filesystem::create_directories(scratch);
-    const auto write = [](std::filesystem::path const &path, std::string const &text) {
-        std::ofstream(path, std::ios::binary) << text;
-    };
+    const auto write = [](std::filesystem::path const &path, std::string const &text) { std::ofstream(path, std::ios::binary) << text; };
     std::string long_tree = "TOP + A0\n";
     for (int index = 0; index < 12000; ++index) {
         long_tree += "  A" + std::to_string(index) + "\n";
@@ -416,11 +405,10 @@ TEST_CASE("content detection finds every ENDTREE line the reader accepts", "[bug
 // NCNames". XML NCName start characters include U+00C0..U+00D6 and the rest of the Unicode letters, but
 // is_ncname() (summary.cpp) admits only ASCII letters and `_`, so the NCName `É1` is counted.
 TEST_CASE("names_not_valid_xml_ncname does not count non-ASCII NCNames", "[bug][ftp][inspect][issue-294]") {
-    const std::vector<reader::source_text> sources{
-        reader::source_text{.path = "m.ftp",
-                            .text = "TOP + \xC3\x89"
-                                    "1\nENDTREE\nPROCESS TOP\nIMPORT\n0.1 \xC3\x89"
-                                    "1\n"}};
+    const std::vector<reader::source_text> sources{reader::source_text{.path = "m.ftp",
+                                                                       .text = "TOP + \xC3\x89"
+                                                                               "1\nENDTREE\nPROCESS TOP\nIMPORT\n0.1 \xC3\x89"
+                                                                               "1\n"}};
     const auto inspected = ftp::inspect_sources(sources);
     INFO(render(inspected));
     REQUIRE(inspected.ok());
@@ -433,8 +421,7 @@ TEST_CASE("names_not_valid_xml_ncname does not count non-ASCII NCNames", "[bug][
 // UTF-8 JSON. Expected: every string written into the .pcfb is valid UTF-8 (the names transcoded, or the project
 // refused with a diagnostic that names the encoding).
 TEST_CASE("fzb compile writes only UTF-8 strings into the .pcfb", "[bug][ftp][pcfb][utf8][issue-300]") {
-    const std::string text =
-        "**FTITLE: Syst\xE8me\nSYST\xC8ME + POMPE-\xC9 B\nENDTREE\nPROCESS SYST\xC8ME\nIMPORT\n0.1 POMPE-\xC9\n0.2 B\n";
+    const std::string text = "**FTITLE: Syst\xE8me\nSYST\xC8ME + POMPE-\xC9 B\nENDTREE\nPROCESS SYST\xC8ME\nIMPORT\n0.1 POMPE-\xC9\n0.2 B\n";
     const auto compiled = compile_text(text, probability_options());
     INFO(render(compiled.diagnostics()));
     if (!compiled) {

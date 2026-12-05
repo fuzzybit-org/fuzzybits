@@ -52,13 +52,11 @@ struct small_circuit final {
 // the pass options unchecked, and after each pass carries them through the pass's node map by indexing it
 // with the event id (pipeline.cpp, apply). coalesce never validates its options, so a schedule that starts
 // with coalesce indexes node_map with an invalid id.
-TEST_CASE("run_pipeline rejects an atom event that is not a node, whatever the schedule",
-          "[bug][passes][crash][issue-292]") {
+TEST_CASE("run_pipeline rejects an atom event that is not a node, whatever the schedule", "[bug][passes][crash][issue-292]") {
     const auto input = make_small();
     const passes::pass_id schedule[] = {passes::pass_id::coalesce};
-    const auto result = passes::run_pipeline(input.circuit, schedule,
-                                             passes::pipeline_options{.kinds = {pc::query_kind::monotone_hull},
-                                                                      .atom_events = {{pc::bool_node_id(1'000'000)}}});
+    const auto result = passes::run_pipeline(
+        input.circuit, schedule, passes::pipeline_options{.kinds = {pc::query_kind::monotone_hull}, .atom_events = {{pc::bool_node_id(1'000'000)}}});
     CHECK_FALSE(result.ok());
     CHECK(has_code(result.diagnostics, "pc.pass.invalid-atom-split"));
 }
@@ -66,9 +64,8 @@ TEST_CASE("run_pipeline rejects an atom event that is not a node, whatever the s
 TEST_CASE("run_pipeline rejects an atom event that is a gate, whatever the schedule", "[bug][passes][issue-297]") {
     const auto input = make_small();
     const passes::pass_id schedule[] = {passes::pass_id::coalesce};
-    const auto result = passes::run_pipeline(
-        input.circuit, schedule,
-        passes::pipeline_options{.kinds = {pc::query_kind::monotone_hull}, .atom_events = {{input.gate}}});
+    const auto result =
+        passes::run_pipeline(input.circuit, schedule, passes::pipeline_options{.kinds = {pc::query_kind::monotone_hull}, .atom_events = {{input.gate}}});
     CHECK_FALSE(result.ok());
     CHECK(has_code(result.diagnostics, "pc.pass.invalid-atom-split"));
 }
@@ -80,18 +77,15 @@ TEST_CASE("run_pipeline rejects an atom event that is a gate, whatever the sched
 TEST_CASE("every pass validates its atom-split options", "[bug][passes][issue-297]") {
     const auto input = make_small();
     SECTION("propagate_constants, target out of range, no events") {
-        const auto result =
-            passes::propagate_constants(input.circuit, passes::pass_options{.atoms = {.targets = {pc::target_id(5)}}});
+        const auto result = passes::propagate_constants(input.circuit, passes::pass_options{.atoms = {.targets = {pc::target_id(5)}}});
         CHECK(has_code(result.report.diagnostics, "pc.pass.invalid-atom-split"));
     }
     SECTION("coalesce, target out of range") {
-        const auto result = passes::coalesce(
-            input.circuit, passes::pass_options{.atoms = {.targets = {pc::target_id(5)}, .events = {input.event}}});
+        const auto result = passes::coalesce(input.circuit, passes::pass_options{.atoms = {.targets = {pc::target_id(5)}, .events = {input.event}}});
         CHECK(has_code(result.report.diagnostics, "pc.pass.invalid-atom-split"));
     }
     SECTION("coalesce, a gate as atom event") {
-        const auto result = passes::coalesce(
-            input.circuit, passes::pass_options{.atoms = {.targets = {pc::target_id(0)}, .events = {input.gate}}});
+        const auto result = passes::coalesce(input.circuit, passes::pass_options{.atoms = {.targets = {pc::target_id(0)}, .events = {input.gate}}});
         CHECK(has_code(result.report.diagnostics, "pc.pass.invalid-atom-split"));
     }
 }
@@ -101,8 +95,7 @@ TEST_CASE("every pass validates its atom-split options", "[bug][passes][issue-29
 // max_rounds = 0 still runs propagate_constants, eliminate_single_input and coalesce once.
 TEST_CASE("C1 with max_rounds = 0 runs no rewrite round", "[bug][passes][issue-297]") {
     const auto input = make_small();
-    const auto result =
-        passes::compile(input.circuit, passes::compile_level::c1, passes::pipeline_options{.max_rounds = 0});
+    const auto result = passes::compile(input.circuit, passes::compile_level::c1, passes::pipeline_options{.max_rounds = 0});
     REQUIRE(result.ok());
     // fold_zero_probability and fold_unit_probability only.
     CHECK(result.passes.size() == 2);

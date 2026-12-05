@@ -95,8 +95,7 @@ TEST_CASE("fzb run accepts a SAMPLE threshold that pcfb::validate accepts", "[bu
 // the server) resolve against the renamed nodes: `SYS.A` matches nothing, and `SYS_A` matches both renamed nodes, so
 // the first one in an unordered map's iteration order wins (in this build the right one). Each name must resolve
 // to its own event (the loader places event ids 1 and 2 at PDAG indices 2 and 3).
-TEST_CASE("watch names resolve to the event of that name, whatever punctuation it holds",
-          "[bug][runtime][mc][pcfb][issue-300]") {
+TEST_CASE("watch names resolve to the event of that name, whatever punctuation it holds", "[bug][runtime][mc][pcfb][issue-300]") {
     pcfb::builder b;
     auto dotted = b.add_sample(0.1, "SYS.A", 1);
     auto underscored = b.add_sample(0.9, "SYS_A", 2);
