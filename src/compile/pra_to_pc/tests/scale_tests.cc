@@ -3,11 +3,13 @@
 #include "support.h"
 
 #include "compile/pra_to_pc/descriptor.h"
+#include "io/pcfb/tests/cpu_time.h"
 #include "ir/pra/builder.h"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <iostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -70,7 +72,9 @@ TEST_CASE("pra_to_pc lowers a 1e5-gate DAG in linear time", "[compile][pra_to_pc
     config.default_hull.literals = pra::hull_literals::plain;
     config.default_hull.max_initiators = 1;
     const auto start = std::chrono::steady_clock::now();
+    const double cpu_start = fuzzybits_test::process_cpu_seconds();
     const auto artifact = require_lower(model, config);
+    const double cpu = fuzzybits_test::process_cpu_seconds() - cpu_start;
     const auto elapsed = std::chrono::steady_clock::now() - start;
 
     CAPTURE(artifact.report.source_gates);
@@ -83,9 +87,10 @@ TEST_CASE("pra_to_pc lowers a 1e5-gate DAG in linear time", "[compile][pra_to_pc
     CHECK(binding.literal_events.count > 0);
 
     const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
-    CAPTURE(milliseconds);
+    CAPTURE(milliseconds, cpu);
+    std::cout << "pra_to_pc scale: " << milliseconds / 1000.0 << " s wall, " << cpu << " s cpu\n";
 #ifdef NDEBUG
-    CHECK(elapsed < std::chrono::seconds(1));
+    CHECK(cpu < 1.0);
 #endif
 }
 

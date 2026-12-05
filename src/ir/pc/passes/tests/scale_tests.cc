@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "io/pcfb/tests/cpu_time.h"
 #include "support.h"
 
 #include <algorithm>
@@ -114,29 +115,31 @@ TEST_CASE("C1 on a 1e5-node DAG of depth > 140 is fast, never adds edges and kee
     REQUIRE(depth_of(input) > 140);
 
     const auto start = std::chrono::steady_clock::now();
+    const double cpu_start = fuzzybits_test::process_cpu_seconds();
     const auto result = passes::compile(input, passes::compile_level::c1);
+    const double cpu = fuzzybits_test::process_cpu_seconds() - cpu_start;
     const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     INFO(diagnostics_text(result.diagnostics));
     REQUIRE(result.ok());
     std::cout << "C1 scale: nodes " << result.nodes_before << " -> " << result.nodes_after << ", edges " << result.edges_before << " -> " << result.edges_after
-              << ", passes " << result.passes.size() << ", " << elapsed << " s\n";
+              << ", passes " << result.passes.size() << ", " << elapsed << " s wall, " << cpu << " s cpu\n";
     REQUIRE(result.edges_after <= result.edges_before);
     for (auto const &report : result.passes) {
         REQUIRE(report.edges_after <= report.edges_before);
     }
 #ifdef NDEBUG
-    REQUIRE(elapsed < 2.0);
+    REQUIRE(cpu < 2.0);
 #endif
     require_same_targets(input, result, rng);
 
     for (const auto pass : {passes::pass_id::propagate_constants, passes::pass_id::eliminate_single_input, passes::pass_id::coalesce}) {
-        const auto pass_start = std::chrono::steady_clock::now();
+        const double pass_start = fuzzybits_test::process_cpu_seconds();
         const auto single = passes::run_pass(pass, input);
-        const auto pass_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - pass_start).count();
+        const double pass_cpu = fuzzybits_test::process_cpu_seconds() - pass_start;
         REQUIRE(single.ok());
         REQUIRE(single.report.edges_after <= single.report.edges_before);
 #ifdef NDEBUG
-        REQUIRE(pass_elapsed < 0.5);
+        REQUIRE(pass_cpu < 0.5);
 #endif
     }
 }
@@ -152,12 +155,12 @@ TEST_CASE("Passes traverse 1e5-deep chains without recursion", "[ir][pc][passes]
         }
         (void)builder.add_target(chain);
         const auto input = seal(std::move(builder));
-        const auto start = std::chrono::steady_clock::now();
+        const double cpu_start = fuzzybits_test::process_cpu_seconds();
         const auto result = passes::coalesce(input);
-        const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        const double cpu = fuzzybits_test::process_cpu_seconds() - cpu_start;
         REQUIRE(result.ok());
 #ifdef NDEBUG
-        REQUIRE(elapsed < 0.5);
+        REQUIRE(cpu < 0.5);
 #endif
         const auto top = result.output.targets()[0].node.raw();
         REQUIRE(result.output.op_codes()[top] == pc::op_code::and_gate);

@@ -2,11 +2,13 @@
 
 #include "pra_test_support.h"
 
+#include "io/pcfb/tests/cpu_time.h"
 #include "ir/pra/builder.h"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <iostream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,6 +56,7 @@ TEST_CASE("PRA builder seals a 1e5-gate DAG of depth >= 200 without recursion", 
                                pra::gate_kind::nand_gate, pra::gate_kind::nor_gate, pra::gate_kind::xnor_gate,   pra::gate_kind::not_gate};
 
     const auto start = std::chrono::steady_clock::now();
+    const double cpu_start = fuzzybits_test::process_cpu_seconds();
     pra::builder builder;
     builder.reserve_gates(layers * width + 1, layers * width * 3 + width);
     builder.reserve_basic_events(events);
@@ -98,6 +101,7 @@ TEST_CASE("PRA builder seals a 1e5-gate DAG of depth >= 200 without recursion", 
     const auto target = builder.add_target({.stable_name = "FT"}, pra::domain_target_kind::fault_tree_top, tree);
 
     auto result = std::move(builder).seal();
+    const double cpu = fuzzybits_test::process_cpu_seconds() - cpu_start;
     const auto elapsed = std::chrono::steady_clock::now() - start;
     INFO(render(result.diagnostics));
     REQUIRE(result.ok());
@@ -113,9 +117,10 @@ TEST_CASE("PRA builder seals a 1e5-gate DAG of depth >= 200 without recursion", 
     CHECK(model.find_gate(gate_name(0, 17)).valid());
 
     const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
-    CAPTURE(milliseconds);
+    CAPTURE(milliseconds, cpu);
+    std::cout << "ir::pra scale: " << milliseconds / 1000.0 << " s wall, " << cpu << " s cpu\n";
 #ifdef NDEBUG
-    CHECK(elapsed < std::chrono::seconds(1));
+    CHECK(cpu < 1.0);
 #endif
 }
 
