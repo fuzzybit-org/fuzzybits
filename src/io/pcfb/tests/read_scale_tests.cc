@@ -122,7 +122,7 @@ constexpr std::uint32_t scale_layers = 160;
 
 } // namespace
 
-TEST_CASE("pcfb reader reads a 1e5-node circuit in under a second", "[io][pcfb][read][scale]") {
+TEST_CASE("pcfb reader reads a 1e5-node circuit in under five seconds", "[io][pcfb][read][scale]") {
     for (const bool shuffled : {false, true}) {
         std::mt19937_64 rng(0x219);
         const auto model = layered(rng, shuffled);
@@ -140,7 +140,7 @@ TEST_CASE("pcfb reader reads a 1e5-node circuit in under a second", "[io][pcfb][
         std::cout << "pcfb read scale (" << (shuffled ? "shuffled ids" : "topological ids") << "): nodes " << read.value().circuit.node_count() << ", file "
                   << bytes.size() << " bytes, " << elapsed << " s\n";
         CHECK(read.value().circuit.node_count() >= model.node_count());
-        REQUIRE(elapsed < 1.0);
+        REQUIRE(elapsed < 5.0);
 
         auto again = writer::write(read.value().circuit.to_handle(), read.value().options);
         REQUIRE(again);

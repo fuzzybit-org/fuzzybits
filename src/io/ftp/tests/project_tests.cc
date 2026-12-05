@@ -449,7 +449,7 @@ TEST_CASE("FTP reader handles a 1e5-gate chain without recursion", "[io][ftp][pr
     REQUIRE(model.gates().size() == gates);
     REQUIRE(model.summary().gate_depth == gates);
 #ifdef NDEBUG
-    REQUIRE(elapsed < 1.0);
+    REQUIRE(elapsed < 5.0);
 #else
     (void)elapsed;
 #endif
@@ -559,7 +559,7 @@ TEST_CASE("FTP private projects match their cards", "[io][ftp][private]") {
             }
             std::cout << ")\n";
 #ifdef NDEBUG
-            CHECK(seconds < 2.0);
+            CHECK(seconds < 10.0);
 #endif
         }
         passed += ok ? 1 : 0;

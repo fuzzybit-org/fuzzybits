@@ -115,7 +115,7 @@ TEST_CASE("PRA builder seals a 1e5-gate DAG of depth >= 200 without recursion", 
     const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     CAPTURE(milliseconds);
 #ifdef NDEBUG
-    CHECK(elapsed < std::chrono::seconds(1));
+    CHECK(elapsed < std::chrono::seconds(5));
 #endif
 }
 

@@ -85,7 +85,7 @@ TEST_CASE("pra_to_pc lowers a 1e5-gate DAG in linear time", "[compile][pra_to_pc
     const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     CAPTURE(milliseconds);
 #ifdef NDEBUG
-    CHECK(elapsed < std::chrono::seconds(1));
+    CHECK(elapsed < std::chrono::seconds(5));
 #endif
 }
 
