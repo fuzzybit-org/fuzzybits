@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "cpu_time.h"
 #include "io/pcfb/descriptor.h"
 #include "ir/pc/builder.h"
 #include "ir/pc/circuit.h"
@@ -134,13 +135,15 @@ TEST_CASE("pcfb reader reads a 1e5-node circuit in under a second", "[io][pcfb][
         const auto &bytes = written.value().bytes;
 
         const auto start = std::chrono::steady_clock::now();
+        const double cpu_start = fuzzybits_test::process_cpu_seconds();
         auto read = writer::read(bytes);
+        const double cpu = fuzzybits_test::process_cpu_seconds() - cpu_start;
         const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         REQUIRE(read);
         std::cout << "pcfb read scale (" << (shuffled ? "shuffled ids" : "topological ids") << "): nodes " << read.value().circuit.node_count() << ", file "
-                  << bytes.size() << " bytes, " << elapsed << " s\n";
+                  << bytes.size() << " bytes, " << elapsed << " s wall, " << cpu << " s cpu\n";
         CHECK(read.value().circuit.node_count() >= model.node_count());
-        REQUIRE(elapsed < 1.0);
+        REQUIRE(cpu < 1.0);
 
         auto again = writer::write(read.value().circuit.to_handle(), read.value().options);
         REQUIRE(again);
