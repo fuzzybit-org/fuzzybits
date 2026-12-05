@@ -48,7 +48,8 @@ if(BUILD_TESTING)
   endif()
 endif()
 
-# Known bugs (ctest -L bug): these fail until their issues are fixed.
+# Known bugs (ctest -L bug). WILL_FAIL: an entry passes while its cases fail, and fails once they all pass, when their
+# issues are fixed (input/bugs/README.md).
 if(BUILD_TESTING)
   fuzzybits_add_imported_test(
     TARGET fuzzybits_compile_ftp_bug_tests
@@ -56,5 +57,5 @@ if(BUILD_TESTING)
     LINK_LIBRARIES fuzzybits_compile_ftp fuzzybits_exact_eval pcfb
     LABELS bug
   )
-  set_tests_properties(fuzzybits_compile_ftp_bug_tests PROPERTIES TIMEOUT 300)
+  set_tests_properties(fuzzybits_compile_ftp_bug_tests PROPERTIES TIMEOUT 300 WILL_FAIL TRUE)
 endif()

@@ -25,8 +25,9 @@ if(BUILD_TESTING)
   )
 endif()
 
-# Known bugs (ctest -L bug): these fail until their issues are fixed. [crash] cases terminate the
-# process today, so they run as a ctest entry of their own and cannot hide the other cases.
+# Known bugs (ctest -L bug). WILL_FAIL: an entry passes while its cases fail, and fails once they all pass, when their
+# issues are fixed (input/bugs/README.md). [crash] cases terminate the process today, so they run as ctest entries of
+# their own, through cmake/known_bug_case.cmake, since WILL_FAIL does not invert a crash.
 if(BUILD_TESTING)
   fuzzybits_add_imported_test(
     TARGET fuzzybits_io_aiger_bug_tests
@@ -35,6 +36,9 @@ if(BUILD_TESTING)
     LABELS bug
     ARGS "~[crash]"
   )
-  add_test(NAME fuzzybits_io_aiger_bug_tests.crash COMMAND fuzzybits_io_aiger_bug_tests "[crash]")
-  set_tests_properties(fuzzybits_io_aiger_bug_tests.crash PROPERTIES LABELS bug)
+  set_tests_properties(fuzzybits_io_aiger_bug_tests PROPERTIES WILL_FAIL TRUE)
+  add_test(NAME fuzzybits_io_aiger_bug_tests.crash
+           COMMAND ${CMAKE_COMMAND} "-DCASE=$<TARGET_FILE:fuzzybits_io_aiger_bug_tests>" "-DFILTER=[crash]"
+                   -P "${PROJECT_SOURCE_DIR}/cmake/known_bug_case.cmake")
+  set_tests_properties(fuzzybits_io_aiger_bug_tests.crash PROPERTIES LABELS bug WILL_FAIL TRUE)
 endif()
