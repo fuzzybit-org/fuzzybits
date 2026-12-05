@@ -47,9 +47,7 @@ enum class sampler_form {
     lanes,
 };
 
-inline sampler_form sampler_form_for(const sycl::device &device) {
-    return device.is_cpu() ? sampler_form::lanes : sampler_form::strided;
-}
+inline sampler_form sampler_form_for(const sycl::device &device) { return device.is_cpu() ? sampler_form::lanes : sampler_form::strided; }
 
 template <typename prob_t_, typename bitpack_t_, typename size_t_, sampler_form form_> class basic_event {
     static_assert(std::is_same_v<bitpack_t_, std::uint64_t>, "the bit-sliced sampler defines 64-trial bitpacks");
@@ -71,15 +69,12 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_, sampler_form 
     static constexpr std::uint32_t kMaxRun = 32;
     static constexpr std::size_t kWorkGroup = form_ == sampler_form::strided ? 128 : 64;
 
-    basic_event(const be_block &basic_events_block, const event::sample_shape<size_t_> &sample_shape,
-                const sycl::device &device)
-        : basic_events_block_(basic_events_block),
-          bitpacks_(static_cast<std::uint32_t>(sample_shape.batch_size * sample_shape.bitpacks_per_batch)) {
+    basic_event(const be_block &basic_events_block, const event::sample_shape<size_t_> &sample_shape, const sycl::device &device)
+        : basic_events_block_(basic_events_block), bitpacks_(static_cast<std::uint32_t>(sample_shape.batch_size * sample_shape.bitpacks_per_batch)) {
         if constexpr (form_ == sampler_form::strided) {
             // Up to kMaxRun bitpacks per work-item, fewer when the iteration is too small to keep every compute
             // unit busy (2048 work-items per unit bounds what a GPU keeps in flight).
-            const std::size_t units =
-                std::max<std::size_t>(device.get_info<sycl::info::device::max_compute_units>(), 1);
+            const std::size_t units = std::max<std::size_t>(device.get_info<sycl::info::device::max_compute_units>(), 1);
             const std::size_t total = basic_events_block_.count * static_cast<std::size_t>(bitpacks_);
             const auto run = static_cast<std::uint32_t>(std::clamp<std::size_t>(total / (units * 2048), 1, kMaxRun));
             items_per_event_ = (bitpacks_ + run - 1) / run;
@@ -104,8 +99,7 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_, sampler_form 
         // per-event values stay in scalar registers instead of being loaded per work-item.
         const auto group = static_cast<std::uint32_t>(item.get_group(0));
         const auto event_idx = group / groups_per_event_;
-        const auto item_idx =
-            static_cast<std::uint32_t>((group - event_idx * groups_per_event_) * kWorkGroup + item.get_local_id(0));
+        const auto item_idx = static_cast<std::uint32_t>((group - event_idx * groups_per_event_) * kWorkGroup + item.get_local_id(0));
         if (item_idx >= items_per_event_) {
             return;
         }
@@ -121,8 +115,7 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_, sampler_form 
                 }
                 return;
             }
-            prng::bernoulli::sample_strided(output, item_idx, items_per_event_, bitpacks_, pdag_idx, event_idx,
-                                            iteration, event.threshold);
+            prng::bernoulli::sample_strided(output, item_idx, items_per_event_, bitpacks_, pdag_idx, event_idx, iteration, event.threshold);
         } else {
             const std::uint32_t first = item_idx * kLanes;
             const std::uint32_t valid = std::min<std::uint32_t>(kLanes, bitpacks_ - first);
@@ -133,8 +126,7 @@ template <typename prob_t_, typename bitpack_t_, typename size_t_, sampler_form 
                 }
                 return;
             }
-            prng::bernoulli::sample_lanes<kLanes>(output + first, valid, first, pdag_idx, event_idx, iteration,
-                                                  event.threshold);
+            prng::bernoulli::sample_lanes<kLanes>(output + first, valid, first, pdag_idx, event_idx, iteration, event.threshold);
         }
     }
 };

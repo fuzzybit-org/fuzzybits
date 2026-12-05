@@ -27,13 +27,10 @@ enum class op_code : std::uint8_t {
 }
 
 [[nodiscard]] constexpr auto is_boolean_gate(const op_code code) noexcept -> bool {
-    return code == op_code::and_gate || code == op_code::or_gate || code == op_code::xor_gate ||
-           code == op_code::not_gate || code == op_code::nand_gate || code == op_code::nor_gate ||
-           code == op_code::xnor_gate;
+    return code == op_code::and_gate || code == op_code::or_gate || code == op_code::xor_gate || code == op_code::not_gate || code == op_code::nand_gate ||
+           code == op_code::nor_gate || code == op_code::xnor_gate;
 }
 
-[[nodiscard]] constexpr auto accepts_operands(const op_code code) noexcept -> bool {
-    return is_boolean_gate(code) || code == op_code::cardinality;
-}
+[[nodiscard]] constexpr auto accepts_operands(const op_code code) noexcept -> bool { return is_boolean_gate(code) || code == op_code::cardinality; }
 
 } // namespace fuzzybits::ir::pc

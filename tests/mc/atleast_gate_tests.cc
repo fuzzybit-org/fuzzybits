@@ -32,8 +32,7 @@ struct gate_spec {
 
 // Covers k = 0, k = 1, k = n, k > n, mixed polarity and all-negated inputs.
 const std::vector<gate_spec> kGates{
-    {{0, 1, 2}, {}, 2}, {{0, 1, 2, 3}, {4}, 3},      {{3}, {5}, 1}, {{0, 1, 2, 3}, {}, 4}, {{1, 2}, {}, 0},
-    {{4}, {5}, 3},      {{}, {0, 1, 2, 3, 4, 5}, 2},
+    {{0, 1, 2}, {}, 2}, {{0, 1, 2, 3}, {4}, 3}, {{3}, {5}, 1}, {{0, 1, 2, 3}, {}, 4}, {{1, 2}, {}, 0}, {{4}, {5}, 3}, {{}, {0, 1, 2, 3, 4, 5}, 2},
 };
 
 std::uint64_t splitmix64(std::uint64_t x) {
@@ -55,8 +54,7 @@ template <typename bitpack_t> std::array<std::vector<bitpack_t>, kNumInputs> mak
 }
 
 template <typename bitpack_t>
-bitpack_t expected_word(const gate_spec &g, const std::array<std::vector<bitpack_t>, kNumInputs> &inputs,
-                        const std::size_t word) {
+bitpack_t expected_word(const gate_spec &g, const std::array<std::vector<bitpack_t>, kNumInputs> &inputs, const std::size_t word) {
     constexpr std::size_t kBits = sizeof(bitpack_t) * 8;
     bitpack_t out = 0;
     for (std::size_t bit = 0; bit < kBits; ++bit) {
@@ -74,14 +72,12 @@ bitpack_t expected_word(const gate_spec &g, const std::array<std::vector<bitpack
 
 } // namespace
 
-TEMPLATE_TEST_CASE("atleast gate kernel matches host k-of-n evaluation", "[mc][atleast]", std::uint8_t, std::uint16_t,
-                   std::uint32_t, std::uint64_t) {
+TEMPLATE_TEST_CASE("atleast gate kernel matches host k-of-n evaluation", "[mc][atleast]", std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t) {
     using bitpack_t = TestType;
     const std::size_t local_y = GENERATE(1, 4, 8);
 
     sycl::queue queue;
-    INFO("device=" << queue.get_device().get_info<sycl::info::device::name>() << " bits=" << sizeof(bitpack_t) * 8
-                   << " local_y=" << local_y);
+    INFO("device=" << queue.get_device().get_info<sycl::info::device::name>() << " bits=" << sizeof(bitpack_t) * 8 << " local_y=" << local_y);
 
     const auto host_inputs = make_inputs<bitpack_t>();
     std::array<bitpack_t *, kNumInputs> device_inputs{};
@@ -104,8 +100,7 @@ TEMPLATE_TEST_CASE("atleast gate kernel matches host k-of-n evaluation", "[mc][a
     }
 
     const scram::mc::event::sample_shape<size_t_> shape{kBatchSize, kBitpacksPerBatch};
-    auto block = scram::mc::event::create_atleast_gate_block<bitpack_t, size_t_>(
-        queue, inputs_per_gate, at_least_per_gate, shape.num_bitpacks());
+    auto block = scram::mc::event::create_atleast_gate_block<bitpack_t, size_t_>(queue, inputs_per_gate, at_least_per_gate, shape.num_bitpacks());
 
     using kernel_t = scram::mc::kernel::op<scram::core::Connective::kAtleast, bitpack_t, size_t_>;
     const kernel_t kernel(block, shape);
@@ -122,8 +117,8 @@ TEMPLATE_TEST_CASE("atleast gate kernel matches host k-of-n evaluation", "[mc][a
             const auto want = expected_word(kGates[g], host_inputs, w);
             const auto got = out[g * kNumBitpacks + w];
             if (got != want && ++mismatches <= 8) {
-                UNSCOPED_INFO("gate=" << g << " word=" << w << std::hex << " got=0x" << static_cast<std::uint64_t>(got)
-                                      << " want=0x" << static_cast<std::uint64_t>(want));
+                UNSCOPED_INFO("gate=" << g << " word=" << w << std::hex << " got=0x" << static_cast<std::uint64_t>(got) << " want=0x"
+                                      << static_cast<std::uint64_t>(want));
             }
         }
     }

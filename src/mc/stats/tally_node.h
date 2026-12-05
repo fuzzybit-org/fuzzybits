@@ -64,8 +64,7 @@ template <class MonitoredMap> inline auto tallies(MonitoredMap &monitored) {
 
 /// View of node shared_ptrs only.
 template <class MonitoredMap> inline auto nodes(MonitoredMap &monitored) {
-    return monitored | std::views::values |
-           std::views::transform([](auto &tn) -> std::shared_ptr<scram::core::Node> & { return tn.node; });
+    return monitored | std::views::values | std::views::transform([](auto &tn) -> std::shared_ptr<scram::core::Node> & { return tn.node; });
 }
 
 } // namespace scram::mc::stats

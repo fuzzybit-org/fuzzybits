@@ -70,8 +70,7 @@ namespace scram::core {
  * @see FaultTreeAnalyzer<DirectEval> for fault tree analysis details
  * @see core::Pdag for graph structure documentation
  */
-ProbabilityAnalyzer<mc::DirectEval>::ProbabilityAnalyzer(FaultTreeAnalyzer<mc::DirectEval> *fta,
-                                                         mef::MissionTime *mission_time)
+ProbabilityAnalyzer<mc::DirectEval>::ProbabilityAnalyzer(FaultTreeAnalyzer<mc::DirectEval> *fta, mef::MissionTime *mission_time)
     : ProbabilityAnalyzerBase(fta, mission_time) {
     LOG(DEBUG2) << "Re-using PDAG from mc::DirectEval FaultTreeAnalyzer for ProbabilityAnalyzer";
 }
@@ -112,16 +111,13 @@ void ProbabilityAnalyzer<mc::DirectEval>::ComputeTallies(const bool converge_on_
     using prob_t_ = std::double_t;
     using size_t_ = std::size_t;
     const mc::stats::TallyNodeMap &tally_node_map = this->monitored();
-    mc::queue::layer_manager<bitpack_t_, prob_t_, size_t_> manager(pdag, N, tally_node_map,
-                                                                   settings.requested_trials_per_pass());
+    mc::queue::layer_manager<bitpack_t_, prob_t_, size_t_> manager(pdag, N, tally_node_map, settings.requested_trials_per_pass());
 
     using bayes_t = mc::stats::bayes_policy;
     using wald_t = mc::stats::wald_policy;
 
-    std::variant<mc::scheduler::convergence_controller<bayes_t, bitpack_t_>,
-                 mc::scheduler::convergence_controller<wald_t, bitpack_t_>>
-        scheduler_var{std::in_place_type<mc::scheduler::convergence_controller<bayes_t, bitpack_t_>>, manager,
-                      settings};
+    std::variant<mc::scheduler::convergence_controller<bayes_t, bitpack_t_>, mc::scheduler::convergence_controller<wald_t, bitpack_t_>> scheduler_var{
+        std::in_place_type<mc::scheduler::convergence_controller<bayes_t, bitpack_t_>>, manager, settings};
 
     auto make_scheduler = [&](auto tag) {
         using pol_t = std::decay_t<decltype(tag)>;
@@ -213,23 +209,19 @@ void ProbabilityAnalyzer<mc::DirectEval>::ComputeTallies(const bool converge_on_
     std::visit(visit_sched, scheduler_var);
 }
 
-std::unordered_set<int> ProbabilityAnalyzer<mc::DirectEval>::ObserveNodes(Pdag *pdag,
-                                                                          mc::stats::TallyNodeMap &observing,
-                                                                          const std::unordered_set<index_t> &to_observe,
-                                                                          const bool track_convergence,
+std::unordered_set<int> ProbabilityAnalyzer<mc::DirectEval>::ObserveNodes(Pdag *pdag, mc::stats::TallyNodeMap &observing,
+                                                                          const std::unordered_set<index_t> &to_observe, const bool track_convergence,
                                                                           const bool clear_stats) {
     std::unordered_set<index_t> will_observe;
     // Depth-first traversal collecting every Node
     pdag->Clear<Pdag::kGateMark>();
-    TraverseNodes(pdag->root(), [&will_observe, &observing, &to_observe, &track_convergence,
-                                 &clear_stats](const std::shared_ptr<Node> &n) {
+    TraverseNodes(pdag->root(), [&will_observe, &observing, &to_observe, &track_convergence, &clear_stats](const std::shared_ptr<Node> &n) {
         // we want to observe this node
         // node from pdag is in to_observe set, i.e. we intend to observe this node
         if (const index_t &idx = n->index(); to_observe.contains(idx)) {
 
             auto temp = TallyNode{
-                .status =
-                    track_convergence ? mc::stats::convergence::not_converged : mc::stats::convergence::not_tracked,
+                .status = track_convergence ? mc::stats::convergence::not_converged : mc::stats::convergence::not_tracked,
                 .tally_stats = mc::stats::tally{},
                 .node = n,
             };
@@ -238,8 +230,7 @@ std::unordered_set<int> ProbabilityAnalyzer<mc::DirectEval>::ObserveNodes(Pdag *
             // its state
             if (observing.contains(idx)) {
                 if (observing[idx].node != n) {
-                    LOG(ERROR) << "pdag node with idx [" << idx
-                               << "] points to a different node than observed tally_node_map, will overwrite";
+                    LOG(ERROR) << "pdag node with idx [" << idx << "] points to a different node than observed tally_node_map, will overwrite";
                 }
                 // clear stats if requested
                 temp.tally_stats = clear_stats ? mc::stats::tally{} : observing[idx].tally_stats;
@@ -297,8 +288,7 @@ std::vector<std::pair<double, double>> ProbabilityAnalyzer<mc::DirectEval>::Calc
         return p_time;
     }
 
-    if (const std::double_t total_time = ProbabilityAnalysis::mission_time().value();
-        Analysis::settings().mission_time() != total_time) {
+    if (const std::double_t total_time = ProbabilityAnalysis::mission_time().value(); Analysis::settings().mission_time() != total_time) {
         throw std::invalid_argument("cannot compute CalculateProbabilityOverTime(), mission time mismatch");
     }
 

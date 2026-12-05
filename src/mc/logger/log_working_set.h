@@ -10,8 +10,7 @@
 
 namespace scram::log::working_set {
 
-template <typename size_type, typename bitpack_type>
-inline auto csv_pairs(const mc::working_set<size_type, bitpack_type> &ws) {
+template <typename size_type, typename bitpack_type> inline auto csv_pairs(const mc::working_set<size_type, bitpack_type> &ws) {
     using pair_t = std::pair<std::string, std::string>;
 
     // Helper function to convert device_type enum to string

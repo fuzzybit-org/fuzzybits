@@ -60,8 +60,7 @@ template <typename bitpack_t> std::size_t host_popcount(const std::vector<bitpac
 
 } // namespace
 
-TEMPLATE_TEST_CASE("tally kernel counts set bits and accumulates across launches", "[mc][tally]", std::uint8_t,
-                   std::uint16_t, std::uint32_t, std::uint64_t) {
+TEMPLATE_TEST_CASE("tally kernel counts set bits and accumulates across launches", "[mc][tally]", std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t) {
     using bitpack_t = TestType;
     constexpr std::size_t kBits = sizeof(bitpack_t) * 8;
 
@@ -70,8 +69,8 @@ TEMPLATE_TEST_CASE("tally kernel counts set bits and accumulates across launches
     const auto local = GENERATE(sycl::range<3>{1, 1, 64}, sycl::range<3>{1, 1, 1024}, sycl::range<3>{1, 4, 256});
 
     sycl::queue queue;
-    INFO("device=" << queue.get_device().get_info<sycl::info::device::name>() << " bits=" << kBits << " local={"
-                   << local[0] << "," << local[1] << "," << local[2] << "}");
+    INFO("device=" << queue.get_device().get_info<sycl::info::device::name>() << " bits=" << kBits << " local={" << local[0] << "," << local[1] << ","
+                   << local[2] << "}");
 
     const std::array<std::vector<bitpack_t>, 3> host_buffers{
         make_buffer<bitpack_t>(pattern::random, 1),
@@ -96,8 +95,7 @@ TEMPLATE_TEST_CASE("tally kernel counts set bits and accumulates across launches
 
     // num_one_bits accumulates across launches; total_bits is overwritten from the iteration count.
     for (const std::uint32_t iteration : {1u, 2u}) {
-        queue.submit(
-            [&](sycl::handler &cgh) { cgh.parallel_for(nd, [=](sycl::nd_item<3> item) { kernel(item, iteration); }); });
+        queue.submit([&](sycl::handler &cgh) { cgh.parallel_for(nd, [=](sycl::nd_item<3> item) { kernel(item, iteration); }); });
         queue.wait_and_throw();
     }
 

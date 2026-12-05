@@ -55,12 +55,9 @@ class DirectEval : private boost::noncopyable {
     /// @param[in] settings  Settings for analysis.
     ///
     /// @returns stub/empty ZBDD container
-    std::unique_ptr<core::zbdd::CutSetContainer> AnalyzeModule(const core::Gate &gate,
-                                                               const core::Settings & /*settings*/) {
-        const int kMaxVariableIndex =
-            core::Pdag::kVariableStartIndex + static_cast<int>(graph_->basic_events().size()) - 1;
-        auto empty_container =
-            std::make_unique<core::zbdd::CutSetContainer>(kSettings_, gate.index(), kMaxVariableIndex);
+    std::unique_ptr<core::zbdd::CutSetContainer> AnalyzeModule(const core::Gate &gate, const core::Settings & /*settings*/) {
+        const int kMaxVariableIndex = core::Pdag::kVariableStartIndex + static_cast<int>(graph_->basic_events().size()) - 1;
+        auto empty_container = std::make_unique<core::zbdd::CutSetContainer>(kSettings_, gate.index(), kMaxVariableIndex);
         return empty_container;
     }
 

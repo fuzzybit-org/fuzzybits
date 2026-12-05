@@ -143,8 +143,7 @@ struct queueable_base {
      * auto independent_queueable = std::make_shared<my_queueable>(queue);
      * @endcode
      */
-    explicit queueable_base(sycl::queue &queue)
-        : queue_(queue), dependencies_(std::vector<std::shared_ptr<queueable_base>>{}) {}
+    explicit queueable_base(sycl::queue &queue) : queue_(queue), dependencies_(std::vector<std::shared_ptr<queueable_base>>{}) {}
 
   protected:
     /**
@@ -266,11 +265,10 @@ struct queueable_base {
      * @endcode
      */
     sycl::event perform_submission(const std::vector<sycl::event> &dependencies) {
-        return queue_.submit(
-            [&](sycl::handler &cgh) { // The actual queue submission is done once, here in the base class
-                cgh.depends_on(dependencies);
-                handle_submission(cgh); // Defer to the derived class for the actual commands
-            });
+        return queue_.submit([&](sycl::handler &cgh) { // The actual queue submission is done once, here in the base class
+            cgh.depends_on(dependencies);
+            handle_submission(cgh); // Defer to the derived class for the actual commands
+        });
     }
 };
 

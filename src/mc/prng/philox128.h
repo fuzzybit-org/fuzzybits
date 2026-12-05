@@ -50,8 +50,7 @@ template <int W> using u64xN = std::uint64_t __attribute__((ext_vector_type(W)))
 /// only reads the low half) and odd lanes after a 32-bit shift, and the halves are recombined in place.
 /// x86 lowers this to pmuludq, shifts and blends without crossing 128-bit lanes; widening the u32 vectors
 /// to u64 instead costs lane-crossing shuffles that bound the loop on one port.
-template <int W>
-[[gnu::always_inline]] inline void round_lanes(u32xN<W> (&x)[4], const std::uint32_t k0, const std::uint32_t k1) {
+template <int W> [[gnu::always_inline]] inline void round_lanes(u32xN<W> (&x)[4], const std::uint32_t k0, const std::uint32_t k1) {
     static_assert(W % 2 == 0, "lanes pair up into 64-bit lanes");
     using u64v = u64xN<W / 2>;
     constexpr std::uint64_t low = 0xFFFFFFFFull;
@@ -75,8 +74,7 @@ template <int W>
 template <int W> [[gnu::always_inline]] inline void generate_lanes(u32xN<W> (&x)[4], const key64 key = kEngineKey) {
 #pragma unroll
     for (int i = 0; i < kRounds; ++i) {
-        round_lanes<W>(x, key.k0 + static_cast<std::uint32_t>(i) * kWeyl0,
-                       key.k1 + static_cast<std::uint32_t>(i) * kWeyl1);
+        round_lanes<W>(x, key.k0 + static_cast<std::uint32_t>(i) * kWeyl0, key.k1 + static_cast<std::uint32_t>(i) * kWeyl1);
     }
 }
 
