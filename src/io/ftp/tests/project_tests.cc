@@ -7,6 +7,7 @@
 #include "ir/pc/circuit.h"
 #include "ir/pra/model.h"
 
+#include "io/pcfb/tests/cpu_time.h"
 #include "json.h"
 #include "structure.h"
 
@@ -442,16 +443,16 @@ TEST_CASE("FTP reader handles a 1e5-gate chain without recursion", "[io][ftp][pr
         text += "  5.0E-01 E" + std::to_string(event) + "\n";
     }
 
-    const auto start = std::chrono::steady_clock::now();
+    const double cpu_start = fuzzybits_test::process_cpu_seconds();
     const auto read = readText(text);
-    const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    const double cpu = fuzzybits_test::process_cpu_seconds() - cpu_start;
     auto const &model = requireModel(read);
     REQUIRE(model.gates().size() == gates);
     REQUIRE(model.summary().gate_depth == gates);
 #ifdef NDEBUG
-    REQUIRE(elapsed < 1.0);
+    REQUIRE(cpu < 1.0);
 #else
-    (void)elapsed;
+    (void)cpu;
 #endif
 }
 
@@ -538,7 +539,9 @@ TEST_CASE("FTP private projects match their cards", "[io][ftp][private]") {
         }
 
         const auto start = std::chrono::steady_clock::now();
+        const double cpu_start = fuzzybits_test::process_cpu_seconds();
         const auto read = ftp::read_project(std::vector{directory}, withPolicy(policy));
+        const double cpu = fuzzybits_test::process_cpu_seconds() - cpu_start;
         const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
         std::vector<std::string> mismatches;
@@ -553,13 +556,14 @@ TEST_CASE("FTP private projects match their cards", "[io][ftp][private]") {
             const auto counts = ftp::structure_of(*pra::model_from(read.value()));
             mismatches = cardMismatches(counts, (*card)["structure"]);
             ok = mismatches.empty();
-            std::cout << "private FTP project " << index + 1 << ": " << (ok ? "pass" : "FAIL") << " (policy " << policy << ", read " << seconds << " s";
+            std::cout << "private FTP project " << index + 1 << ": " << (ok ? "pass" : "FAIL") << " (policy " << policy << ", read " << seconds << " s wall, "
+                      << cpu << " s cpu";
             for (auto const &field : mismatches) {
                 std::cout << ", mismatch " << field;
             }
             std::cout << ")\n";
 #ifdef NDEBUG
-            CHECK(seconds < 2.0);
+            CHECK(cpu < 2.0);
 #endif
         }
         passed += ok ? 1 : 0;
