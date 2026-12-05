@@ -29,10 +29,10 @@ fuzzybits_add_imported_test(
   LABELS bug mc
   ARGS "~[crash]"
 )
-set_tests_properties(fzb_runtime_pcfb_bug_tests PROPERTIES TIMEOUT 600 WILL_FAIL TRUE)
+set_tests_properties(fzb_runtime_pcfb_bug_tests PROPERTIES TIMEOUT 120 WILL_FAIL TRUE)
 # [crash] cases end the process today (SIGSEGV), so they run as a ctest entry of their own, through
 # cmake/known_bug_case.cmake, since WILL_FAIL does not invert a crash.
 add_test(NAME fzb_runtime_pcfb_bug_tests.crash
          COMMAND ${CMAKE_COMMAND} "-DCASE=$<TARGET_FILE:fzb_runtime_pcfb_bug_tests>" "-DFILTER=[crash]"
                  -P "${PROJECT_SOURCE_DIR}/cmake/known_bug_case.cmake")
-set_tests_properties(fzb_runtime_pcfb_bug_tests.crash PROPERTIES LABELS "bug;mc" TIMEOUT 1500 WILL_FAIL TRUE)
+set_tests_properties(fzb_runtime_pcfb_bug_tests.crash PROPERTIES LABELS "bug;mc" TIMEOUT 300 WILL_FAIL TRUE)
