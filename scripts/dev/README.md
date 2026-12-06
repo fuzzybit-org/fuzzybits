@@ -92,6 +92,24 @@ container. Never print, commit or paste private identifiers or values; report ag
   only through `--private=extern/private-fixtures`.
 - **What `--private` copies.** It never copies a `.git` directory or file.
 
+## Python
+
+The toolchain image has Python 3.12 with `venv` and pip, `patchelf`, and uv and uvx (`UV_VERSION` in
+`toolchain.env`), so a workspace runs CI's Python steps the way CI does:
+
+```bash
+# tests that need no wheel (the harness, registry and docs checks)
+scripts/dev/ws.sh run <ws> --tail 40 -- 'uv run --no-project --with pytest --with pyyaml python -m pytest -q tests/python/test_hw_targets.py'
+# all of tests/python, as the python-generic job runs it: the wheels, then the tests against the cp312 wheel
+scripts/dev/ws.sh run <ws> --tail 20 -- 'scripts/ci/inner-build.sh generic wheel'
+scripts/dev/ws.sh run <ws> --tail 40 -- 'bash scripts/ci/python-pytest.sh'
+# the server's tests without the engine, as server.yml runs them
+scripts/dev/ws.sh run <ws> --tail 40 -- 'cd tools/server && uv sync --frozen --extra dev --no-install-package fuzzybits && uv run --no-sync pytest -m "not native" -q'
+```
+
+`/src` is a copy without git metadata, so `scripts/ci/clang-format.sh` refuses to run there: check formatting
+on the host ([CONTRIBUTING.md](../../CONTRIBUTING.md#changes-docs-and-licensing)).
+
 ## Images
 
 The image is the toolchain tag pinned by `toolchain.env`

@@ -27,6 +27,7 @@ than building twice.
 | ROCm | `ROCM_VERSION` (7.2.4) from repo.radeon.com: HIP runtime (CLR), HSA, comgr/hipRTC, device bitcode, `hip-dev` headers (unpacked without its `rocm-llvm`/`hipcc` deps) |
 | AdaptiveCpp | `v25.10.0` (`ACPP_COMMIT`), CUDA + HIP + OpenMP backends, **no** OpenCL / Level Zero / oneAPI |
 | Boost | 1.89.0 static+PIC, CMake package in `/usr/local` (same URL/SHA as `toolchain.env`) |
+| Python tooling | `python3-venv`, `python3-pip`, `patchelf`; uv and uvx `UV_VERSION` from GitHub releases (`UV_URL`, `UV_SHA256`), for the wheel build, `tests/python` and the server's tests ([workspaces](../scripts/dev/README.md#python)) |
 
 The HIP backend serves AMD GPUs only through the generic (SSCP) target:
 `libllvm-to-amdgpu.so` links the JIT output with hipRTC → comgr, so no ROCm
@@ -304,10 +305,13 @@ line in `hw-targets.yml`'s `env`, and its variable in
    must be ≥ `CLANG_VERSION`, and the KFD on AMD runners must support it.
 5. `BOOST_URL` / `BOOST_SHA256` / `BOOST_VERSION` must stay ≥ `BOOST_MIN_VERSION`
    (1.87/1.88 break AdaptiveCpp CUDA SMCP).
-6. Merge to `develop`. The toolchain workflow rebuilds and retags
+6. `UV_VERSION` / `UV_URL` / `UV_SHA256` name a uv release and its x86_64 tarball's digest:
+   `gh api repos/astral-sh/uv/releases/tags/<version> --jq '.assets[] | select(.name == "uv-x86_64-unknown-linux-gnu.tar.gz") | .digest'`.
+   Update the `ARG` defaults in `docker/toolchain.Dockerfile` with them.
+7. Merge to `develop`. The toolchain workflow rebuilds and retags
    `<ACPP_REF>-generic` / `-cuda12.8`. Previous immutable
    `<ACPP_REF>-*-<oldsha>` tags remain.
-7. If you add a Boost library to `CMakeLists.txt` `BOOST_INCLUDE_LIBRARIES`,
+8. If you add a Boost library to `CMakeLists.txt` `BOOST_INCLUDE_LIBRARIES`,
    add it to the `BOOST_INCLUDE_LIBRARIES` ARG in `docker/toolchain.Dockerfile`
    as well (or CI will CONFIG-find Boost and then fail linking the new
    component).

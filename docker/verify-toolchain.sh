@@ -41,6 +41,9 @@ docker --context "${CONTEXT}" build \
   --build-arg BOOST_URL \
   --build-arg BOOST_SHA256 \
   --build-arg BOOST_VERSION \
+  --build-arg UV_VERSION \
+  --build-arg UV_URL \
+  --build-arg UV_SHA256 \
   --build-arg FUZZYBITS_REVISION \
   --build-arg TOOLCHAIN_SHA \
   -t "${GENERIC_TAG}" \
