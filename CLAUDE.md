@@ -21,8 +21,8 @@ project and **`fzb`** its CLI.
 |---|---|---|
 | IR (PRA model, probabilistic circuit, passes) | `src/ir` | `docs/IR-PRA-REQUIREMENTS.md`, `docs/IR-PC-REQUIREMENTS.md`, `docs/ir-pc-passes.md` |
 | Readers and writers (FTP, AIGER, pcfb) | `src/io` | `docs/pc-pcfb.md`, `docs/ftp-input.md` |
-| Compiler (PRA → PC lowering, nombrilo) | `src/compile` | `docs/pra-pc-ir-architecture.md`, `docs/nombrilo.md` |
-| Monte Carlo engine and runtime | `src/mc`, `src/runtime` | `docs/architecture.md` (partly dated) |
+| Compiler (PRA → PC lowering, nombrilo) | `src/compile` | `docs/IR-PRA-REQUIREMENTS.md`, `docs/ftp-input.md`, `docs/nombrilo.md` |
+| Monte Carlo engine and runtime | `src/mc`, `src/runtime` | `docs/architecture.md` |
 | CLI, Python, server | `targets/`, `python/`, `tools/server` | `docs/python.md`, `tools/server/README.md` |
 | SCRAM-derived legacy (`scram-cli`, OpenPSA MEF path) | top-level `src/`, `src/ext`, `src/expression`, `targets/scram` | `NOTICE` |
 | Build, CI, images | `CMakePresets.json`, `toolchain.env`, `docker/`, `.github/` | `docs/build-variants.md`, `docs/ci-toolchain.md` |
@@ -56,8 +56,8 @@ Use `scripts/dev/ws.sh` for every build and test (details: `scripts/dev/README.m
   re-running.
 - Commands are serialised per workspace. For parallel work, use a second workspace name.
 - When the PR is merged or abandoned: `scripts/dev/ws.sh down <ws>`.
-- A local hook formats each C++ file you edit with LLVM 20's clang-format, when it is installed.
-  Before you push, run `scripts/ci/clang-format.sh`; CI fails on any difference.
+- A local hook formats each C++ file you edit with clang-format (LLVM 20's when installed, else the
+  one on `PATH`). Before you push, run `scripts/ci/clang-format.sh`; CI fails on any difference.
 
 ## Scope rules for agents
 
@@ -71,7 +71,8 @@ Full rules: `docs/planning.md` (§8 is for agents). The roadmap is `ROADMAP.md` 
     ask before starting.
 - **Stay inside the issue.**
   - Do not change areas its milestone does not list, or frozen areas (`hull`, `exact-kc`).
-  - Do not add a directory under `src/`, `tools/`, `targets/` or `python/`.
+  - Do not add a directory under a subsystem root (`subsystem_roots` in `.github/roadmap.toml`, e.g.
+    `src/`, `src/io/`, `tools/`, `python/`).
   - Do not change a surface (default, CLI or API, `.pcfb`, dependency, workflow, governance)
     unless the issue says to. Check with `python3 scripts/ci/scope_check.py --pr <N>`.
 - **Scope that grows.** Stop at the issue's boundary, file one triage issue for the rest, and tell
@@ -83,13 +84,12 @@ Full rules: `docs/planning.md` (§8 is for agents). The roadmap is `ROADMAP.md` 
   - merge a PR, or push to `develop`;
   - apply `status:ready`, `scope-exception`, `size-exception`, `surface-approved`,
     `wrong-answer`, `security` or `release-blocker`;
-  - create labels or milestones;
-  - edit `.github/roadmap.toml`, `docs/planning.md`, this file or `.claude/` unless the user asks
-    in this session.
+  - create labels or milestones, or set an issue's milestone;
+  - edit a governance file (the `governance` surface in `.github/roadmap.toml`: `roadmap.toml`,
+    `docs/planning.md`, CONTRIBUTING.md, this file, `.claude/`, the issue and PR templates, the scope
+    and health scripts and workflows) unless the user asks in this session.
 
-  `.claude/hooks/scope-guard.sh` blocks these commands.
-- **RFCs.** Code for a `proposed` RFC goes in `lab/<topic>/`, never in core paths.
-- **Benchmarks.** A benchmark finding never justifies a core change by itself. File a triage issue.
+  `.claude/hooks/scope-guard.sh` blocks the label, milestone, merge and push commands.
 
 ## Working rules
 
@@ -99,12 +99,10 @@ Full rules: `docs/planning.md` (§8 is for agents). The roadmap is `ROADMAP.md` 
 - **Tests.** Report test results with the exact `ws.sh` command, as in a PR's **Tests** section.
 - **Pins.** `toolchain.env` changes the toolchain image hash and triggers a rebuild in CI. Change it
   only when the task is about the toolchain.
-- **SCRAM.** New code must not include SCRAM-derived headers. Those are the files tagged
-  `SPDX-License-Identifier: GPL-3.0-or-later`: mostly top-level `src/`, `src/ext`,
-  `src/expression` and `targets/scram`. Check with `python3 scripts/ci/scram_provenance.py`.
-- **Private fixtures.** Pass them only when the task asks for them (`ws.sh ... --private=<dir>`).
-  They are the `update = none` submodule `extern/private-fixtures`; never fetch it in CI or change
-  its `update = none`.
-  Report aggregates only: never identifiers, names or values.
-- **Docs.** `docs/architecture.md` predates the rename and is partly out of date. When it disagrees
-  with the code or a newer doc, trust the code and say so.
+- **SCRAM.** New code must not include SCRAM-derived headers (CONTRIBUTING.md says which files they
+  are). Check with `python3 scripts/ci/scram_provenance.py`.
+- **Private fixtures.** Pass them only when the task asks for them (`ws.sh ... --private=<dir>`),
+  never fetch `extern/private-fixtures` in CI or change its `update = none`, and report aggregates
+  only: never identifiers, names or values.
+- **Docs.** When a doc disagrees with the code, trust the code and say so. Follow the docs rules in
+  CONTRIBUTING.md: one home per fact, nothing dated or episodic.

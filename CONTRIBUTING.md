@@ -57,7 +57,8 @@ The squash commit's subject is the PR title with the PR number appended, e.g.
 `feat(io): .pcfb reader to ir::pc (#219) (#231)`, so the PR title follows this format. Its body is the
 PR's commit messages.
 
-- Types in use: `feat`, `fix`, `docs`, `build`, `ci`, `chore`, `bench`, `refactor`, `test`.
+- Types in use: `feat`, `fix`, `perf`, `docs`, `build`, `ci`, `chore`, `bench`, `refactor`, `test`,
+  `style`, `revert`.
 - Scopes are the area touched: `io`, `ir`, `compile`, `cli`, `runtime`, `hip`, `bench`, `dev`,
   `release`, `server`, `python`, …
 - Summary in the imperative, lower case, no trailing period.
@@ -82,6 +83,13 @@ local development, for people and agents alike.
   go under **Breaking changes**, with the way to opt out.
 - Docs state only what CI or a reproducible command proves. Plans and vision go in
   [ROADMAP.md](ROADMAP.md) and issues. The docs index is [docs/README.md](docs/README.md).
+  - **One home per fact.** A fact that can change (a path, flag, pin, version, host, device index,
+    threshold or procedure) is stated in one place; other docs and comments link to it. For example,
+    [GPU hosts](docs/ci-toolchain.md#gpu-hosts) is the only place that says which GPU each device
+    index selects, and a test fails on any other line that does.
+  - **Timeless.** No dated or episodic narrative ("on 2026-11-21 …", "the old X did Y"); state the
+    rule and the failure it prevents. Dated evidence goes in issues and PRs. A measurement record
+    states the version, target and metric it was taken with.
 - C++ follows [`.clang-format`](.clang-format) and [`.clang-tidy`](.clang-tidy).
   - CI checks formatting with clang-format 20.1.8 (`scripts/ci/clang-format.sh`).
   - To fix, run `scripts/ci/clang-format.sh --fix`. It uses `$CLANG_FORMAT` from
@@ -89,24 +97,28 @@ local development, for people and agents alike.
   - Commits that only reformat go in [`.git-blame-ignore-revs`](.git-blame-ignore-revs). Run
     `git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
 - fuzzybits is AGPL-3.0 and still contains SCRAM-derived GPL-3.0-or-later code ([NOTICE](NOTICE)).
+  - SCRAM-derived files are the ones tagged `SPDX-License-Identifier: GPL-3.0-or-later`: mostly
+    top-level `src/`, `src/ext`, `src/expression` and `targets/scram`.
   - Do not add new includes of SCRAM-derived headers.
   - Do not copy the upstream copyright into new files.
   - `scripts/ci/scram_provenance.py` (run in CI) enforces both. After removing SCRAM code, run it
     with `--update-baseline` and commit the result.
   - Retiring SCRAM is tracked in [#144](https://github.com/fuzzybit-org/fuzzybits/issues/144).
 
-### Rebasing a branch across the clang-format commit
+### Rebasing a branch across a reformat commit
 
-`b173731d` reformatted every C++ source. To move a branch that started before it:
+The commits in [`.git-blame-ignore-revs`](.git-blame-ignore-revs) reformatted every C++ source. To move
+a branch that started before one of them, `C`, repeat for each such `C` after the branch point, oldest
+first:
 
 ```bash
-git rebase b173731d^       # 1. resolve real conflicts by hand, as usual
-git rebase -X theirs --exec 'scripts/ci/clang-format.sh --fix && git add -u && git commit -q --amend --no-edit --allow-empty' b173731d
+git rebase C^       # 1. resolve real conflicts by hand, as usual
+git rebase -X theirs --exec 'scripts/ci/clang-format.sh --fix && git add -u && git commit -q --amend --no-edit --allow-empty' C
 ```
 
-Step 2 is safe only after step 1. `b173731d` changes nothing but C++ layout, so the only conflicts
-left are formatting, and each replayed commit is reformatted. Run step 2 without step 1 and
-`-X theirs` silently drops `develop`'s side of any real conflict.
+Step 2 is safe only after step 1. `C` changes nothing but C++ layout, so the only conflicts left are
+formatting, and each replayed commit is reformatted. Run step 2 without step 1 and `-X theirs`
+silently drops `develop`'s side of any real conflict.
 
 ## Private fixtures
 
