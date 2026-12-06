@@ -1,7 +1,8 @@
 # `fuzzybits::ir::pra` Requirements
 
-Status: R1 value model, builder and validation implemented (#175); CAFTA FTP reader implemented (#180); other readers,
-lowering and evaluation deferred  
+Status: value model, builder and validation of the fault-tree subset (#175); CAFTA FTP project reader (#180); fault-tree
+lowering to `ir::pc` (#181, `src/compile/pra_to_pc`). Other readers, event trees, CCF and expression evaluation are not
+implemented.  
 Scope: `src/ir/pra`, PRA IO adapters, PRA-to-PC lowering, projection, and PRA-domain result serialization
 
 ## Boundary
@@ -30,27 +31,19 @@ The public model must be able to name and relate these information classes:
    truncation settings, roll-ups, and imported product caches.
 9. Domain targets and sparse projection bindings to lowered PC targets/events.
 
-## Evidence From Formats
-
-OpenPSA MEF provides explicit fault-tree, event-tree, model-data, CCF, substitution, rule, alignment, phase, consequence,
-and attribute layers.
-
-SAPHIRE MAR-D provides equivalent semantics through separate decks: `.FTL` fault-tree algebra, `.ETL` event-tree logic
-matrices and node substitutions, `.BEI` basic-event quantification, `.BED` event descriptions, `.GTD` gate descriptions,
-`.MTD` initiating-event taxonomy, `.FTA` analysis settings, and `.FTC` / `.SQC` / `.ESC` cut-set caches.
-
-KUREAS `KNOW_FTL` contributes a JSON fault-tree editor representation. `KNOW_SYS` and hazard-analysis files add systems,
-components, functions, failure modes, FMEA/reliability-library links, hazard hierarchy, and report/UI metadata. The core
-IR should normalize only stable PRA semantics; editor state and layout remain attributes or extensions.
+The fault-tree subset covers item 1 without schema or tool versions or descriptions, the initiating events and initiator
+frequencies of item 2, item 4 without transfers or component and failure-mode links, item 6 as stored literal, parameter
+and unsupported expressions of a probability or a frequency, and item 9 without sequence and end-state targets. The rest
+is not implemented (#148, #153).
 
 ## Non-Commitments
 
-The first `ir::pra` contract does not commit to:
+The `ir::pra` contract does not commit to:
 
 - an evaluator for all probability/expression nodes;
 - a total OpenPSA or SAPHIRE round-trip guarantee;
 - a mandatory CCF expansion algorithm;
-- a node-for-node PRA-to-PC map;
+- a node-for-node PRA-to-PC map ([Projection Requirement](#projection-requirement));
 - canonical imported cut sets as solver truth;
 - UI/report layout semantics as core PRA math.
 
@@ -64,7 +57,10 @@ targets, domain basic events needed for products/importance, generated CCF event
 sequences/end states/hazard or system roll-ups. Intermediate PC nodes remain compiler artifacts unless they are needed
 for projection, diagnostics, or provenance.
 
-## Implemented: R1 Fault-Tree Subset (#175)
+Without these bindings a writer either drops domain results or infers domain entities from local `ir::pc` ids.
+`ir::pra::pc_projection` holds the bindings of the fault-tree subset ([Projection](#projection)).
+
+## Implemented: Fault-Tree Subset (#175)
 
 `src/ir/pra` (CMake target `fuzzybits_ir_pra`, umbrella header `ir/pra/pra.h`) implements the fault-tree subset of the
 value contract, a builder and structural validation. It does not parse files, evaluate expressions, lower to PC or
@@ -110,8 +106,8 @@ operand is an atomic literal of that event as the source wrote it. It is Boolean
 complement of the event, and `ir::pra` neither interprets the marker nor infers it. Consumers that distinguish atomic
 literals from negations (for example hull queries, where a marked operand is its own droppable atom and an unmarked
 complement is a delete term) read it from the operand. The builder accepts it only on a complemented operand that
-resolves to a basic event. Only readers whose source format defines such literals set it; today that is the FTP
-reader. A model without marked operands is read as if no source convention applied.
+resolves to a basic event. Only readers whose source format defines such literals set it (the FTP reader does). A
+model without marked operands is read as if no source convention applied.
 
 ### Construction
 
@@ -152,33 +148,52 @@ Endpoint-specific rules stay in the endpoints: for example the FTP reader's dupl
 diagnostic and its handling of out-of-range initiator values (#180), and the lowering's probability policy (#181).
 
 Every pass is linear, or expected linear for name lookups, and iterative: Kahn's algorithm orders gates and an
-iterative walk over the gates it cannot order extracts the cycles. Nothing recurses on graph depth. A synthetic
-100,001-gate DAG of depth 251 builds and seals in about 0.1 s in Release, and a 100,000-gate chain is ordered, or its
-cycle reported, with a 128 KiB stack.
+iterative walk over the gates it cannot order extracts the cycles. Nothing recurses on graph depth.
+`src/ir/pra/tests/scale_tests.cc` builds and seals a 100,001-gate DAG of depth 251 in under 1 s of CPU in Release, and
+orders a 100,000-gate chain or reports its cycle.
+
+### Projection
+
+`ir::pra::pc_projection` ([`src/ir/pra/projection.h`](../src/ir/pra/projection.h), included by `ir/pra/pra.h`) holds
+the bindings between a model and the circuit lowered from it. `ir::pra` defines it; the lowering (#181) fills it.
+
+- **Target bindings:** one binding, and one PC target, per query: a target that asks for both query kinds has two.
+  Binding `i` observes `pc::target_id(i)`. A binding names its domain target (invalid for a target placed directly on
+  a gate or basic event), its subject, its query kind and, for a monotone-hull query, its `hull_query`
+  ([RFC §7.1](rfc/monotone-hull-queries.md#71-irpra-quantification-config-181)). It records the subject's node and the
+  node it observes: the same node, or under the initiator rule the subject's conjunction with the complement of the
+  delete term. When initiating-event values are frequencies, it also records the initiating event it is conditioned on.
+- **Event bindings:** the PC node of a gate, basic event or house event, or of the constant that a config override
+  put in its place.
+- **Override bindings:** each override of the config, in config order, with its constant node, which is invalid when
+  the element is outside every target's cone.
+- **Generated bindings:** PC nodes with no domain element, each created for one target: the initiator rule's delete
+  term and its conjunction with the subject.
+
+Each target binding has two slices of shared columns, in ascending basic-event id: `initiators`, the basic events of
+the initiating events in its cone, and `literal_events`, the basic events that a gate in its cone references through
+an operand marked `literal`. An element that a config override replaced is in neither. Target bindings are sorted by PC
+target id, event and generated bindings by PC node id, and every lookup, by PC id or by domain id, is a binary search.
 
 ### Extension Points Left Open
 
 - `expression_kind` grows with rates, mission-time conversion and deviates once the evaluator gate below is met.
-- `domain_target_kind` already reserves `sequence` and `end_state`; `element_kind` grows with event-tree entities.
-- Nested formulas (OpenPSA gates with formula children, event-tree branch conditions) need a formula arena; R1 gates
-  hold one connective over event operands, and constants are house events.
-- Parameter definitions are not entities yet; a `parameter` expression names its parameter.
+- `domain_target_kind` reserves `sequence` and `end_state`; `element_kind` grows with event-tree entities.
+- Nested formulas (OpenPSA gates with formula children, event-tree branch conditions) need a formula arena; gates of
+  the fault-tree subset hold one connective over event operands, and constants are house events.
+- Parameter definitions are not entities; a `parameter` expression names its parameter.
 
 ## Deferred Implementation Gates
 
-R1 implements the value model, builder and validation above. The following executable pieces remain intentionally
-unimplemented until their input/output semantics and compatibility obligations are precise enough to avoid baking
-schema-specific behavior into `ir::pra`.
+The fault-tree subset implements the value model, builder, validation and lowering. Each section below states what is
+implemented and which issue, if any, tracks the rest. Its gate states what must hold before the rest is implemented,
+so that no schema-specific behavior is baked into `ir::pra`.
 
 ### Model Construction And Validation
 
-Implemented for the R1 subset: dense ids, `table_range` slices, reference resolution and the diagnostics listed above.
-
-Still needed:
-
-- construction and validation of formula arenas, event-tree entities, parameters and CCF declarations as those
-  entities are added;
-- invariant checks for malformed formula/expression operands once formulas and expression operands exist.
+Implemented for the fault-tree subset: dense ids, `table_range` slices, reference resolution and the diagnostics listed
+above. Not implemented (#153): formula arenas, event-tree entities, parameters and CCF declarations, with their
+validation and the invariant checks for malformed formula and expression operands.
 
 Implementation gate:
 
@@ -188,32 +203,10 @@ Implementation gate:
 
 ### External Readers
 
-Still needed:
+Implemented: the CAFTA FTP project reader (#180, `src/io/ftp`, endpoint `io.fuzzybits.ftp.project_reader`). Its
+feature mapping is [ftp-input.md](ftp-input.md#supported-features).
 
-- OpenPSA MEF input reader producing `ir::pra::model`;
-- SAPHIRE MAR-D reader mapping `.FTL`, `.ETL`, `.BEI`, `.BED`, `.GTD`, `.MTD`, `.FTA`, `.FTC`, `.SQC`, and `.ESC` records;
-- KUREAS native readers for `KNOW_FTL`, `KNOW_SYS`, and hazard-analysis files where they carry stable PRA semantics.
-
-Implemented: the CAFTA FTP project reader (#180, `src/io/ftp`, endpoint `io.fuzzybits.ftp.project_reader`,
-`ftp::read_project`). A project is one or more `.ftp` files (or a directory, all `*.ftp` sorted) read as their ordered
-union; sections do not continue from one file into the next. It is the only FTP parser (the legacy FTP to `ir::pc`
-builder was removed with #182); `fzb compile` drives it ([`ftp-input.md`](ftp-input.md)).
-
-| FTP construct | `ir::pra` | Class |
-|---|---|---|
-| `NAME + ops`, `NAME * ops`, `NAME k ops` (indented lines continue the operands) | `or` / `and` / `cardinality(k, n)` gate, source file:line | core |
-| `-name` operand | complemented operand; on a basic event always also marked `literal` (no reader option); on a gate never marked (a negation, i.e. a delete term under hull queries) | core |
-| `ENDTREE` (the file's tree section comes first and must be closed) | — | `io.ftp.missing-endtree`, `io.ftp.misplaced-gate` |
-| `IMPORT` records `value name [flags]` | basic event, `literal` probability, one source per record | core |
-| `I` flag | initiating event on the basic event; its value is a `frequency` literal, whatever its magnitude (#243) | core |
-| other flags | element attribute `ftp.import_flag` | extension (warning) |
-| event imported twice | `io.ftp.duplicate_import = last` (default) / `first` (warning) / `error`; an `I` on any record is kept | diagnosable |
-| referenced name that is neither a gate nor imported | — (never an implicit p = 1) | `io.ftp.undefined-reference` |
-| `PROCESS names` (continued on following name-only lines) | primary `gate` / `basic_event` domain targets | core |
-| no `PROCESS` | the root gates as primary targets | `io.ftp.missing-process` (warning) |
-| `LIMIT x` | project attribute `ftp.limit` | extension |
-| source conventions | none recorded. The query type (#244) and the initiator rule of hull queries (#262) are chosen by the compile request; the reader records no quantification choice | extension |
-| `**CHAR32`, `**FTITLE:`, `**DBNAME:`, `*XEQ` and other `*` lines | project attributes `ftp.header` (whole line, in order) | extension |
+Not implemented: OpenPSA MEF (#148), SAPHIRE MAR-D (#154), KUREAS and native SAPHIRE databases (#54).
 
 Implementation gate:
 
@@ -226,10 +219,7 @@ Implementation gate:
 
 ### External Writers
 
-Still needed:
-
-- PRA-model writers for OpenPSA MEF and, later, SAPHIRE/KUREAS formats where round-trip semantics are meaningful;
-- report/result writers that consume projected PRA-domain results plus the original model/projection context.
+Not implemented; not tracked.
 
 Implementation gate:
 
@@ -241,52 +231,50 @@ Implementation gate:
 
 ### Probability And Expression Evaluation
 
-Still needed:
-
-- an evaluator contract for probability, frequency, rate, duration, distribution, and deviate expressions;
-- evaluation context fields such as mission time, phase/alignment, units, parameter bindings, epistemic sample index, RNG
-  stream identity, and external-function policy;
-- lowering policy from PRA expressions to PC literal, parameter, or unsupported probability sources.
+Not implemented (#153). The lowering takes literal probabilities only: a parameter or unsupported expression in a
+target's cone is an error (`compile.pra_to_pc.parameter-probability`, `compile.pra_to_pc.unsupported-probability`).
 
 Implementation gate:
 
-- implement only after expression domains, units, validation rules, random-variable identity, correlation semantics, and
-  external-function policy are specified;
+- implement only after these are specified: the quantity each expression yields (probability, frequency, rate,
+  duration, time-dependent probability, distribution, deviate or symbolic parameter), units, domains and validation
+  rules (probability intervals, non-negative rates, positive scales, finite arithmetic, invalid operations),
+  random-variable identity and correlation (shared, independent and correlated deviates), expression identity for
+  shared subexpressions and diagnostics, external-function policy, and serialization and round-trip rules;
+- the evaluation context names mission time, phase or alignment, units, parameter bindings, epistemic sample index, RNG
+  stream identity, external-function policy and backend options;
+- the lowering declares its policy from expressions to PC literal, parameter or unsupported probability sources;
 - solvers must declare which expression classes they can consume directly or through lowering;
 - any expression that cannot be evaluated under a request must remain visible through diagnostics and unsupported PC/PRA
   placeholders.
 
 ### PRA-To-PC Lowering
 
-Still needed:
-
-- a compiler endpoint accepting `ir::pra::model` and producing a PC-bearing artifact plus `pc_projection`;
-- Boolean lowering for fault-tree gates, formulas, transfers, house events, event-tree branch/path targets, and selected
-  post-processing rules;
-- target and event binding generation for probability, products, importance, and sequence/end-state projection.
+Implemented (#181): [`src/compile/pra_to_pc`](../src/compile/pra_to_pc) lowers the requested targets' cones into one
+`ir::pc::circuit` plus `ir::pra::pc_projection` ([Projection](#projection)). A quantification config picks targets,
+query kinds and hull parameters, overrides and the initiator reading ([ftp-input.md](ftp-input.md)). Not implemented:
+formulas and event-tree, sequence and end-state targets with their aggregation bindings (#153); transfers and
+post-processing rules (not tracked).
 
 Implementation gate:
 
-- implement only after the supported formula/operator subset is enumerated and mapped to PC opcodes;
+- implement only after the supported formula/operator subset is enumerated and mapped to PC opcodes (met for the
+  fault-tree subset);
 - define lowering options for house-event preservation, transfer flattening, generated target creation, unsupported
   probability handling, and CCF expansion policy;
 - every requested domain target must either receive a binding to PC target(s) or a diagnostic explaining why it cannot be
-  lowered;
+  lowered (met for the fault-tree subset);
 - every transform that changes observable identity must update projection bindings or explicitly invalidate them through
   a transform report.
 
 ### Event-Tree Semantics And Projection
 
-Still needed:
-
-- precise branch-state semantics for success/failure/transfer/bypass/split states;
-- conversion of event-tree paths and sequences into domain targets and generated PC formulas;
-- aggregation from sequence/path targets to end states, hazards, initiators, systems, or consequence groups.
+Not implemented (#153).
 
 Implementation gate:
 
-- implement only after SAPHIRE ETL logic-grid encodings and OpenPSA fork/path semantics are normalized to the same path
-  model;
+- implement only after branch states (success, failure, transfer, bypass, split), SAPHIRE ETL logic-grid encodings and
+  OpenPSA fork/path semantics are normalized to the same path model;
 - define whether branch split fractions are probabilities, frequencies, weights, or conditional modifiers in each
   context;
 - aggregation rules must state whether they are exact disjoint sums, rare-event approximations, weighted sums, or
@@ -294,74 +282,65 @@ Implementation gate:
 
 ### Common-Cause Failure Support
 
-Still needed:
-
-- import of unexpanded beta-factor, alpha-factor, MGL, phi-factor, shock, and custom CCF declarations;
-- CCF expansion transform producing generated events/nodes and original-to-generated/generated-to-original provenance;
-- attribution policy for probability, product, and importance results involving generated common-shock events.
+Not implemented (#153).
 
 Implementation gate:
 
-- implement only after parameterization semantics, member identity, adjusted independent probabilities, and generated
-  event semantics are specified;
-- expansion must be a compiler transform with a transform report, never a boolean flag on the model;
+- implement only after these are specified: unexpanded group declarations and their parameterization (beta-factor,
+  alpha-factor, MGL, phi-factor, shock, custom), member and original basic-event identity, adjusted independent
+  probabilities, common-shock and other generated event semantics, expansion state (none, partial, complete),
+  serialization, and diagnostics for unsupported or lossy CCF models;
+- expansion must be a compiler transform with a transform report, never a boolean flag on the model; the report maps
+  original events to generated events and nodes, and back;
 - result projection must define roll-up behavior to CCF groups, original member events, generated events, or combinations
   of those views.
 
 ### Post-Processing Rules
 
-Still needed:
-
-- semantics for substitutions, recovery/deletion/addition rules, alignments, phases, truncation/filter settings,
-  cut-set-processing directives, and consequence collection rules;
-- decision about which rules are model semantics, which are solver/compiler options, and which are report-only metadata.
+Not implemented; not tracked.
 
 Implementation gate:
 
-- implement only after each rule kind has a declared subject, evaluation phase, ordering rule, and effect on targets,
-  formulas, products, or projections;
+- implement only after each rule kind (substitutions, recovery/deletion/addition rules, alignments, phases,
+  truncation/filter settings, cut-set-processing directives, consequence collection rules) has a declared subject,
+  evaluation phase, ordering rule, and effect on targets, formulas, products, or projections, and is classified as
+  model semantics, a solver/compiler option, or report-only metadata;
 - rules that alter Boolean/probability semantics must produce transform reports and provenance;
 - report-only rules must remain attributes or extension records unless a writer explicitly consumes them.
 
 ### Imported Product/Cut-Set Caches
 
-Still needed:
-
-- representation and validation of imported fault-tree, sequence, end-state, and consequence cut-set decks;
-- compatibility rules for when cached products may be trusted, recomputed, filtered, or rejected.
+Not implemented; not tracked.
 
 Implementation gate:
 
 - implement only after the result/product identity model can distinguish solver-produced products from imported caches;
 - cached products must carry source provenance, truncation/filter settings, and target identity;
+- compatibility rules must state when cached products are trusted, recomputed, filtered, or rejected;
 - no solver may treat imported products as canonical truth unless its descriptor declares that behavior and validates the
   cache against the requested model/options.
 
 ### Result Projection
 
-Still needed:
-
-- pipeline or compiler-stage projection from PC-local solver records to PRA-domain result records;
-- probability, product, importance, uncertainty, and roll-up result identities keyed by `domain_target_id` or
-  `domain_ref`;
-- diagnostics when solver outputs cannot be projected because bindings were missing or invalidated.
+Partly implemented: `pcfb_write_options` (`src/compile/pra_to_pc/descriptor.h`) names each `.pcfb` query after its
+domain target or element, and groups the conditioned queries of a frequency target into one query group. Not
+implemented: PRA-domain result records keyed by `domain_target_id` or `domain_ref` (#153).
 
 Implementation gate:
 
 - implement only after solver results preserve PC target/event identity without lossy stringification;
 - `pc_projection` must be carried alongside the PC artifact through pipeline planning and execution;
 - projection must be deterministic for one-to-one bindings and explicitly declare aggregation semantics for many-to-one
-  or one-to-many bindings.
+  or one-to-many bindings;
+- solver outputs that cannot be projected, because bindings are missing or invalidated, must produce diagnostics.
 
 ### Domain-Specific Extension Growth
 
-Still needed:
-
-- a policy for promoting extension attributes into first-class `ir::pra` fields as new domains mature;
-- compatibility tests proving promotion does not break existing readers, writers, or projection consumers.
+Not implemented; not tracked.
 
 Implementation gate:
 
 - promote a field only when at least two endpoints or one solver/compiler workflow need typed access;
 - maintain source provenance for promoted fields if external round-trip or diagnostics depend on it;
+- test each promotion against the existing readers, writers, and projection consumers;
 - avoid adding schema-specific columns for UI/report layout unless they affect PRA semantics or a stable writer contract.

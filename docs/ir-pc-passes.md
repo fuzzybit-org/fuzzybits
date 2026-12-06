@@ -28,8 +28,8 @@ and the edge count never increases.
 | `eliminate_single_input` | function | all | single-input gates become references |
 | `coalesce` | function | all | edge-guarded inlining of same-kind children |
 
-`function_preserving`: every target computes the same Boolean function. `distribution_preserving`: target probabilities
-under independent sampling are unchanged for the listed semantics only. Under the hull, $p = 1$ events are droppable,
+`function_preserving`: every target computes the same Boolean function. `distribution_preserving`: target values under
+independent sampling are unchanged for the listed query kinds only. Under the hull, $p = 1$ events are droppable,
 not constants ([`rfc/monotone-hull-queries.md`](rfc/monotone-hull-queries.md) Corollary 5.1, §7.5, §8.2). Parameter
 and unsupported probability sources are never folded.
 
@@ -82,10 +82,11 @@ Each rewrite left out for this reason is counted in `transform_report::skipped` 
 
 ## Reports
 
-`transform_report`: `transform_id` (`ir.pc.<pass>`), `version`, `semantics`, `preserved_semantics`, `node_map` (by input
+`transform_report`: `transform_id` (`ir.pc.<pass>`), `version`, `semantics`, `preserved_kinds`, `node_map` (by input
 node id: `removed`, `absorbed`, `constant` with its value, or `reference` to an output node with a complement flag),
 `target_map` (input target id to output target id), node and edge counts before and after, `rewrites` (events folded,
-gates simplified or eliminated, children absorbed), `skipped` (rewrites left out for atom-split targets), `scratch_bytes` (transform-local memory) and `diagnostics`.
+gates simplified or eliminated, children absorbed), `skipped` (rewrites left out for atom-split targets),
+`scratch_bytes` (transform-local memory) and `diagnostics`.
 
 `pipeline_result` composes the maps across passes and keeps the per-pass reports; per-pass maps are dropped unless
 `pipeline_options::keep_pass_maps` is set.
@@ -98,9 +99,9 @@ gates simplified or eliminated, children absorbed), `skipped` (rewrites left out
   (at most `max_rounds`, default 4).
 
 Per-target query kinds (`pipeline_options::kinds`, `ir::pc::query_kind` by target id; empty means all probability
-queries) come from the lowering (#181), which records them because `ir::pc` targets do not. `run_pipeline` refuses a
-schedule containing a pass that does not preserve some target's kind; C1 skips `fold_unit_probability` instead. The
-`transform_report::preserved_kinds` of each pass lists the kinds it preserves.
+queries) come from the lowering's target bindings ([IR-PC §2](IR-PC-REQUIREMENTS.md#2-semantic-core)). `run_pipeline`
+refuses a schedule containing a pass that does not preserve some target's kind; C1 skips `fold_unit_probability`
+instead. The `transform_report::preserved_kinds` of each pass lists the kinds it preserves.
 
 ## Diagnostics
 
@@ -113,6 +114,6 @@ schedule containing a pass that does not preserve some target's kind; C1 skips `
 | `pc.pass.atom-split-skipped` | note | rewrites left out to preserve atom-split hull targets, with their count |
 | `pc.pipeline.atom-events-mismatch` | error | the atom-event table is neither empty nor one entry per target |
 | `pc.pipeline.invalid-input` | error | the input circuit is not sealed |
-| `pc.pipeline.query-kinds-mismatch` | error | the semantics table is neither empty nor one entry per target |
-| `pc.pipeline.incompatible-pass` | error | a scheduled pass does not preserve some target's semantics |
+| `pc.pipeline.query-kinds-mismatch` | error | the query-kind table is neither empty nor one entry per target |
+| `pc.pipeline.incompatible-pass` | error | a scheduled pass does not preserve some target's query kind |
 | `pc.pipeline.pass-skipped` | note | C1 skipped `fold_unit_probability` for monotone-hull targets |

@@ -24,8 +24,8 @@
 
 namespace fuzzybits::io::backend::fuzzybits::pcfb {
 
-// pcfb QueryKind. monotone_hull_probability is a pcfb 1.2 feature (docs/rfc/monotone-hull-queries.md):
-// a file that uses it declares schema minor 2, any other file stays at minor 1.
+// pcfb QueryKind. monotone_hull_probability is a pcfb 1.2 feature (pcfb spec §5.1): a file that uses it, or
+// has query groups, declares schema minor 2 (docs/pc-pcfb.md, "Query kinds").
 enum class query_kind : std::uint8_t {
     probability,
     monotone_hull_probability,
@@ -95,8 +95,8 @@ struct write_output final {
     std::vector<std::byte> bytes;
     // pcfb tensor holding each PC node's value, indexed by node id.
     std::vector<std::uint32_t> tensor_by_node;
-    // SampleArgs.event_id per node id; 0 (reserved by pcfb runtimes) for
-    // nodes that are not basic events.
+    // SampleArgs.event_id per node id; 0 for nodes that are not basic events
+    // (fzb run rejects event_id 0).
     std::vector<std::uint32_t> event_id_by_node;
 };
 
