@@ -44,6 +44,25 @@ if(BUILD_TESTING)
     LINK_LIBRARIES fuzzybits_io_pcfb pcfb
   )
 
+  # Known bugs (ctest -L bug). WILL_FAIL: an entry passes while its cases fail, and fails once they all pass,
+  # when their issues are fixed (input/bugs/README.md). [crash] cases dereference null or write out of bounds
+  # today, so they run as ctest entries of their own, through cmake/known_bug_case.cmake, since WILL_FAIL does
+  # not invert a crash.
+  fuzzybits_add_imported_test(
+    TARGET fuzzybits_io_pcfb_bug_tests
+    SOURCES tests/bug_tests.cc
+    LINK_LIBRARIES fuzzybits_io_pcfb fuzzybits_exact_eval pcfb
+    LABELS bug
+    ARGS "~[crash]"
+  )
+  set_tests_properties(fuzzybits_io_pcfb_bug_tests PROPERTIES WILL_FAIL TRUE)
+  foreach(_case null-metadata orphan-complement exact-bounds)
+    add_test(NAME fuzzybits_io_pcfb_bug_tests.crash-${_case}
+             COMMAND ${CMAKE_COMMAND} "-DCASE=$<TARGET_FILE:fuzzybits_io_pcfb_bug_tests>" "-DFILTER=[crash-${_case}]"
+                     -P "${PROJECT_SOURCE_DIR}/cmake/known_bug_case.cmake")
+    set_tests_properties(fuzzybits_io_pcfb_bug_tests.crash-${_case} PROPERTIES LABELS bug WILL_FAIL TRUE)
+  endforeach()
+
   # Query-kind guard (#217): header-only check plus the exact evaluator; needs only pcfb.
   fuzzybits_add_imported_test(
     TARGET fuzzybits_io_pcfb_guard_tests
