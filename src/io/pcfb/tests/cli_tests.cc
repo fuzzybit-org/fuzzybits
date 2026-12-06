@@ -321,9 +321,12 @@ TEST_CASE("fzb inspect names every counting opcode", "[io][pcfb][cli]") {
     const auto json = runFzb("inspect " + quoted(path.string()) + " --json", scratch);
     INFO(json.out << json.err);
     REQUIRE(json.status == 0);
+    // Windows opens stdout in text mode, so fzb's lines end in "\r\n" there.
+    std::string lines = text.out;
+    std::erase(lines, '\r');
     for (const counting &op : ops) {
         INFO(op.name);
-        CHECK(text.out.find("\n  " + op.name + "  1\n") != std::string::npos);
+        CHECK(lines.find("\n  " + op.name + "  1\n") != std::string::npos);
         CHECK(json.out.find("\"" + op.name + "\": 1") != std::string::npos);
     }
     CHECK(text.out.find("RESERVED") == std::string::npos);
