@@ -32,6 +32,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <ranges>
@@ -705,42 +706,56 @@ TEST_CASE("pcfb reader: a file written by another tool reads with its meaning", 
 }
 
 TEST_CASE("pcfb reader: MAJORITY and MINORITY read as cardinality ranges", "[io][pcfb][read]") {
-    // Four operands, one inverted: a majority is at least 3 of 4, a minority at most 2 (a tie is a minority).
-    auto builder = sampleBytes({0.5, 0.25, 0.125, 0.375}, {1, 2, 3, 4});
-    const std::uint32_t positive[] = {0, 1, 2};
-    const std::uint32_t inverted[] = {3};
-    const auto majority = builder.add_op(::pcfb::OpCode::BITWISE_MAJORITY, positive, inverted, std::nullopt, "majority");
-    const auto minority = builder.add_op(::pcfb::OpCode::BITWISE_MINORITY, positive, inverted, std::nullopt, "minority");
-    REQUIRE(majority);
-    REQUIRE(minority);
-    REQUIRE(builder.add_query(*majority, ::pcfb::QueryKind::PROBABILITY, "MAJ"));
-    REQUIRE(builder.add_query(*minority, ::pcfb::QueryKind::PROBABILITY, "MIN"));
-    auto bytes = builder.finish();
-    REQUIRE(bytes);
+    // A majority is more than half the operands, floor(n / 2) + 1 to n, and a minority the rest, 0 to floor(n / 2):
+    // a tie is a minority. Odd n tells floor from ceiling, which n = 4 cannot; n = 1 is the smallest op. The last of
+    // several operands is inverted.
+    for (const std::uint32_t n : {1u, 3u, 4u}) {
+        INFO("n=" << n);
+        std::vector<double> probabilities{0.5, 0.25, 0.125, 0.375};
+        probabilities.resize(n);
+        std::vector<std::uint32_t> ids(n);
+        std::iota(ids.begin(), ids.end(), 1u);
+        auto builder = sampleBytes(probabilities, ids);
+        std::vector<std::uint32_t> positive(n > 1 ? n - 1 : 1);
+        std::iota(positive.begin(), positive.end(), 0u);
+        std::vector<std::uint32_t> inverted;
+        if (n > 1) {
+            inverted.push_back(n - 1);
+        }
+        const auto majority = builder.add_op(::pcfb::OpCode::BITWISE_MAJORITY, positive, inverted, std::nullopt, "majority");
+        const auto minority = builder.add_op(::pcfb::OpCode::BITWISE_MINORITY, positive, inverted, std::nullopt, "minority");
+        REQUIRE(majority);
+        REQUIRE(minority);
+        REQUIRE(builder.add_query(*majority, ::pcfb::QueryKind::PROBABILITY, "MAJ"));
+        REQUIRE(builder.add_query(*minority, ::pcfb::QueryKind::PROBABILITY, "MIN"));
+        auto bytes = builder.finish();
+        REQUIRE(bytes);
 
-    auto result = writer::read(*bytes);
-    INFO(diagnosticsText(result.diagnostics()));
-    REQUIRE(result);
-    auto const &circuit = result.value().circuit;
-    REQUIRE(circuit.targets().size() == 2);
-    const auto majorityNode = circuit.targets()[0].node;
-    const auto minorityNode = circuit.targets()[1].node;
-    CHECK(circuit.op_codes()[majorityNode.raw()] == pc::op_code::cardinality);
-    CHECK(circuit.cardinality_low()[majorityNode.raw()] == 3);
-    CHECK(circuit.cardinality_high()[majorityNode.raw()] == 4);
-    CHECK(circuit.op_codes()[minorityNode.raw()] == pc::op_code::cardinality);
-    CHECK(circuit.cardinality_low()[minorityNode.raw()] == 0);
-    CHECK(circuit.cardinality_high()[minorityNode.raw()] == 2);
-    REQUIRE(circuit.operands(majorityNode).size() == 4);
-    CHECK(circuit.operands(majorityNode)[3].complement);
+        auto result = writer::read(*bytes);
+        INFO(diagnosticsText(result.diagnostics()));
+        REQUIRE(result);
+        auto const &circuit = result.value().circuit;
+        REQUIRE(circuit.targets().size() == 2);
+        const auto majorityNode = circuit.targets()[0].node;
+        const auto minorityNode = circuit.targets()[1].node;
+        CHECK(circuit.op_codes()[majorityNode.raw()] == pc::op_code::cardinality);
+        CHECK(circuit.cardinality_low()[majorityNode.raw()] == n / 2 + 1);
+        CHECK(circuit.cardinality_high()[majorityNode.raw()] == n);
+        CHECK(circuit.op_codes()[minorityNode.raw()] == pc::op_code::cardinality);
+        CHECK(circuit.cardinality_low()[minorityNode.raw()] == 0);
+        CHECK(circuit.cardinality_high()[minorityNode.raw()] == n / 2);
+        REQUIRE(circuit.operands(majorityNode).size() == n);
+        CHECK(circuit.operands(majorityNode)[n - 1].complement == (n > 1));
+        requireStable(result.value());
 
-    // Semantics: the file's exact probabilities equal the exhaustive values of the read circuit, and add to 1.
-    auto file = ::pcfb::io::from_bytes(*bytes);
-    REQUIRE(file);
-    const auto reference = referenceProbabilities(circuit);
-    CHECK(std::abs(fuzzybits::compile::exact_probability(*file, 0) - reference[0]) <= 1.0e-12);
-    CHECK(std::abs(fuzzybits::compile::exact_probability(*file, 1) - reference[1]) <= 1.0e-12);
-    CHECK(std::abs(reference[0] + reference[1] - 1.0) <= 1.0e-12);
+        // Semantics: the file's exact probabilities equal the exhaustive values of the read circuit, and add to 1.
+        auto file = ::pcfb::io::from_bytes(*bytes);
+        REQUIRE(file);
+        const auto reference = referenceProbabilities(circuit);
+        CHECK(std::abs(fuzzybits::compile::exact_probability(*file, 0) - reference[0]) <= 1.0e-12);
+        CHECK(std::abs(fuzzybits::compile::exact_probability(*file, 1) - reference[1]) <= 1.0e-12);
+        CHECK(std::abs(reference[0] + reference[1] - 1.0) <= 1.0e-12);
+    }
 }
 
 TEST_CASE("pcfb reader: an unnamed ATLEAST/ATMOST pair over one operand list is one cardinality node", "[io][pcfb][read]") {
@@ -876,21 +891,41 @@ TEST_CASE("pcfb reader: unreadable and unrepresentable files are errors with sta
         CHECK(codeOfError(result.diagnostics()) == writer::diag::unsupported_opcode);
     }
 
-    SECTION("a MAJORITY operator needs a file that declares minor 2") {
-        auto model = unpack(written.bytes);
+    SECTION("MAJORITY and MINORITY operators need a file that declares minor 2") {
+        for (const auto opcode : {::pcfb::OpCode::BITWISE_MAJORITY, ::pcfb::OpCode::BITWISE_MINORITY}) {
+            INFO(::pcfb::EnumNameOpCode(opcode));
+            auto model = unpack(written.bytes);
+            auto &operators = model->subcircuits[0]->operators;
+            const auto gate = std::ranges::find_if(
+                operators, [](auto const &op) { return op->opcode == ::pcfb::OpCode::BITWISE_AND || op->opcode == ::pcfb::OpCode::BITWISE_OR; });
+            REQUIRE(gate != operators.end());
+            (*gate)->opcode = opcode;
+            model->schema_version = 0x00010001U;
+            const auto minor1 = writer::read(pack(*model));
+            CHECK_FALSE(minor1);
+            CHECK(codesOf(minor1.diagnostics()) == std::set<std::string>{std::string(writer::diag::invalid_file)});
+            model->schema_version = 0x00010002U;
+            const auto minor2 = writer::read(pack(*model));
+            INFO(diagnosticsText(minor2.diagnostics()));
+            CHECK(minor2);
+        }
+    }
+
+    SECTION("a minor-1 file with a hull query and a MAJORITY operator gets one diagnostic id for each") {
+        // pcfb::validate reports both as SchemaVersionTooOld; the reader tells them apart by where they are.
+        auto hull = threeTargetNames();
+        hull.query = kind::monotone_hull_probability;
+        auto model = unpack(requireWrite(threeTargetModel(), hull).bytes);
         auto &operators = model->subcircuits[0]->operators;
         const auto gate = std::ranges::find_if(
             operators, [](auto const &op) { return op->opcode == ::pcfb::OpCode::BITWISE_AND || op->opcode == ::pcfb::OpCode::BITWISE_OR; });
         REQUIRE(gate != operators.end());
         (*gate)->opcode = ::pcfb::OpCode::BITWISE_MAJORITY;
         model->schema_version = 0x00010001U;
-        const auto minor1 = writer::read(pack(*model));
-        CHECK_FALSE(minor1);
-        CHECK(codeOfError(minor1.diagnostics()) == writer::diag::invalid_file);
-        model->schema_version = 0x00010002U;
-        const auto minor2 = writer::read(pack(*model));
-        INFO(diagnosticsText(minor2.diagnostics()));
-        CHECK(minor2);
+        const auto result = writer::read(pack(*model));
+        INFO(diagnosticsText(result.diagnostics()));
+        CHECK_FALSE(result);
+        CHECK(codesOf(result.diagnostics()) == std::set<std::string>{std::string(writer::diag::invalid_file), std::string(writer::diag::unknown_query_kind)});
     }
 
     SECTION("a major version other than 1") {

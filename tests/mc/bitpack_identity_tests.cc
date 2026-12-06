@@ -3,9 +3,9 @@
 // counters of prng/stream.h, which a pinned checksum fixes. The run's seed and device are not the defaults, and the
 // pass puts the run-wide bitpack indices across a 2^32 boundary inside the first vector of the vector forms, so every
 // counter word is exercised. A node's bits depend only on its counter coordinates: not on its block, its arena slot or
-// the pass size. Further device cases run the strided form's in-loop restart (several bitpacks per work-item), a
-// bitpack that takes all 32 generations, and kernels of streams that differ only in seed or in device, in one
-// process.
+// the pass size. Further device cases run the strided form's in-loop restart (several bitpacks per work-item), events
+// that each span several work-groups, runs of constant events of one value, a bitpack that takes all 32 generations,
+// and kernels of streams that differ only in seed or in device, in one process.
 //
 // Events are made as the kernel builder makes them: those whose law is a constant (never, always) are written once,
 // when their arena slots are allocated, and only the others reach the sampling kernel, whose record type cannot hold a
@@ -367,6 +367,45 @@ TEST_CASE("work-items of the strided form sample runs of bitpacks on the device"
         CHECK(mismatches(sample_on_device<lockstep_kernel>(queue, kStream, events, bitpacks, pass).bitpacks, expected, bitpacks) == 0);
         CHECK(mismatches(sample_on_device<chunked_kernel>(queue, kStream, events, bitpacks, pass).bitpacks, expected, bitpacks) == 0);
     }
+}
+
+TEST_CASE("every event of a block is sampled across its work-groups", "[mc][bit-identity]") {
+    // The events of kEvents with 300 bitpacks per pass. The 1,200 bitpacks of the four sampled events keep every form at
+    // its shortest run or chunk on any device: the strided form gives an event 300 work-items in 3 work-groups of 128,
+    // and the vector forms 19 work-items of 16 bitpacks (the last of 12) in 5 work-groups of 4; an event's last
+    // work-group is partly idle. A work-item that took its event or its index from the wrong work-group writes another
+    // event's bits, or leaves a bitpack unwritten.
+    constexpr std::uint32_t kBitpacks = 300;
+    const auto events = records();
+    const auto expected = block_reference(kStream, events, kBitpacks, kPass);
+
+    sycl::queue queue;
+    INFO("device=" << queue.get_device().get_info<sycl::info::device::name>());
+    const auto check = [&]<typename kernel_type>() {
+        INFO("form=" << form_name(kernel_type::kForm));
+        const auto out = sample_on_device<kernel_type>(queue, kStream, events, kBitpacks, kPass);
+        CHECK(out.items_per_node >= 2 * kernel_type::kWorkGroup);
+        CHECK(mismatches(out.bitpacks, expected, kBitpacks) == 0);
+    };
+    check.template operator()<strided_kernel>();
+    check.template operator()<lockstep_kernel>();
+    check.template operator()<chunked_kernel>();
+}
+
+TEST_CASE("constant events are written a run of one value at a time, and nothing past the last", "[mc][bit-identity]") {
+    // Runs of always and never of 2, 1, 1 and 3 events, which write_constant_outputs fills one run per write, and the
+    // last run ends at the guard slot after the block.
+    const auto always = ev::bernoulli_law::always();
+    const auto never = ev::bernoulli_law::never();
+    const std::vector<ev::basic_event<types>> events{
+        {.id_in_pdag = 20, .law = always}, {.id_in_pdag = 21, .law = always}, {.id_in_pdag = 22, .law = never}, {.id_in_pdag = 23, .law = always},
+        {.id_in_pdag = 24, .law = never},  {.id_in_pdag = 25, .law = never},  {.id_in_pdag = 26, .law = never},
+    };
+    sycl::queue queue;
+    INFO("device=" << queue.get_device().get_info<sycl::info::device::name>());
+    // No event is sampled, so no kernel runs: the kernel type only names the launch.
+    CHECK(mismatches(sample_on_device<strided_kernel>(queue, kStream, events, kBitpacksPerPass, kPass).bitpacks,
+                     block_reference(kStream, events, kBitpacksPerPass, kPass), kBitpacksPerPass) == 0);
 }
 
 TEST_CASE("a bitpack tied to its threshold down to the last bit takes all 32 generations on the device", "[mc][bit-identity]") {
