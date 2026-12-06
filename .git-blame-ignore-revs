@@ -3,3 +3,6 @@
 
 # style: apply .clang-format (clang-format 20.1.8) to all C++ sources
 b173731da6222e00cff4c88ac82705db8b77674b
+
+# style: apply .clang-format at 160 columns (clang-format 20.1.8) to all C++ sources (#303)
+0bd8a80079a6f22aa7208b4d2f24af9ecd0676d7
