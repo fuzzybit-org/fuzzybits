@@ -18,10 +18,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <random>
 #include <span>
@@ -56,8 +58,8 @@ class circuit_builder final {
         return *t;
     }
 
-    void query(tensor target) {
-        REQUIRE(builder_.add_query(target, pcfb::QueryKind::PROBABILITY, "q" + std::to_string(queries_)));
+    void query(tensor target, std::string const &name = {}) {
+        REQUIRE(builder_.add_query(target, pcfb::QueryKind::PROBABILITY, name.empty() ? "q" + std::to_string(queries_) : name));
         ++queries_;
     }
 
@@ -74,10 +76,10 @@ class circuit_builder final {
 };
 
 // Every query against exact enumeration: hits = 0 or n where the query is constant, |z| <= 4 elsewhere.
-void require_matches_exact(std::vector<std::byte> const &bytes) {
+void require_matches_exact(std::vector<std::byte> const &bytes, const std::uint64_t trials = kTrials) {
     const auto circuit = fuzzybits::runtime::load_pcfb(bytes);
     fuzzybits::runtime::RunOptions options;
-    options.trials = kTrials;
+    options.trials = trials;
     options.seed = 372;
     options.backend = fuzzybits::testing::backend();
     const auto results = fuzzybits::runtime::run_pcfb(circuit, options);
@@ -87,7 +89,7 @@ void require_matches_exact(std::vector<std::byte> const &bytes) {
         const double exact = fuzzybits::compile::exact_probability(circuit, index);
         auto const &result = results[index];
         INFO(result.name << ": exact " << exact << ", hits " << result.hits << " of " << result.n);
-        REQUIRE(result.n >= kTrials);
+        REQUIRE(result.n >= trials);
         const auto n = static_cast<double>(result.n);
         if (exact < 1.0e-12) {
             CHECK(result.hits == 0);
@@ -302,4 +304,107 @@ TEST_CASE("fzb run evaluates k-of-n gates in every cardinality kernel form", "[r
     b.query(b.op(OpCode::BITWISE_EXACTLY, {.inputs = repeat({{x0, 128}, {x1, 200}}), .inverted = repeat({{x2, 3}})}, 131));
     b.query(b.op(OpCode::BITWISE_ATMOST, {.inputs = repeat({{x0, 300}}), .inverted = repeat({{x1, 20}})}, 280));
     require_matches_exact(b.finish());
+}
+
+TEST_CASE("fzb run evaluates every counting op as its range in every trial", "[runtime][mc][pcfb][cardinality]") {
+    // The PDAG has at-least gates only, so pdag_from_pcfb lowers the other counting ops: at most k becomes at least
+    // n - k of the complements, exactly k the AND of at least k and at least n - k of the complements, and MAJORITY
+    // and MINORITY at least floor(n / 2) + 1 and at most floor(n / 2). Each op is XORed here with a reference that
+    // uses no counting op: the OR of the minterms of its operands whose count of true operands lies in the op's
+    // range. Exact enumeration of every XOR is 0, so one wrong trial of any lowered gate fails, which a statistical
+    // check of the gate alone would not see. Every k from 0 to n, for n = 1, 2, 3 and 5, over operands that are
+    // positive, negated, both, repeated, an event and the complement of a copy of it, and ONES.
+    struct literal final {
+        tensor t;
+        bool negated;
+    };
+    circuit_builder b;
+    constexpr std::array kProbabilities{0.3, 0.55, 0.7, 0.45, 0.2};
+    std::array<tensor, kProbabilities.size()> x{};
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        x[i] = b.sample(kProbabilities[i]);
+    }
+    const tensor ones = b.op(OpCode::BITWISE_ONES, {});
+    const tensor zeros = b.op(OpCode::BITWISE_ZEROS, {});
+    // x0 as another tensor: an op other than XOR may not read one tensor in both polarities.
+    const tensor copy0 = b.op(OpCode::BITWISE_NO_OP, {.inputs = {x[0]}});
+
+    std::vector<std::pair<std::string, std::vector<literal>>> lists;
+    for (const std::size_t n : {std::size_t{1}, std::size_t{2}, std::size_t{3}, std::size_t{5}}) {
+        std::vector<literal> positive;
+        std::vector<literal> negated;
+        std::vector<literal> alternating;
+        for (std::size_t i = 0; i < n; ++i) {
+            positive.push_back({x[i], false});
+            negated.push_back({x[i], true});
+            alternating.push_back({x[i], i % 2 == 1});
+        }
+        const std::string size = " of " + std::to_string(n);
+        lists.emplace_back("positive" + size, positive);
+        lists.emplace_back("negated" + size, negated);
+        lists.emplace_back("alternating" + size, alternating);
+        if (n >= 2) {
+            auto repeated = positive;
+            repeated[1] = {x[0], false};
+            lists.emplace_back("x0 twice" + size, repeated);
+            auto pair = positive;
+            pair[1] = {copy0, true};
+            lists.emplace_back("x0 and its complement" + size, pair);
+            auto constant = alternating;
+            constant[0] = {ones, false};
+            lists.emplace_back("ONES" + size, constant);
+        }
+    }
+
+    std::size_t queries = 0;
+    for (const auto &[label, list] : lists) {
+        const auto n = static_cast<std::uint32_t>(list.size());
+        operands in;
+        for (const literal &l : list) {
+            (l.negated ? in.inverted : in.inputs).push_back(l.t);
+        }
+        // The minterm of each subset s of the operands (bit j set: operand j is true), or none where it needs one tensor
+        // in both polarities, which no trial satisfies.
+        std::vector<std::optional<tensor>> minterm(std::size_t{1} << n);
+        for (std::uint32_t s = 0; s < minterm.size(); ++s) {
+            operands term;
+            for (std::uint32_t j = 0; j < n; ++j) {
+                const bool holds = ((s >> j) & 1u) != 0;
+                (holds != list[j].negated ? term.inputs : term.inverted).push_back(list[j].t);
+            }
+            for (auto *side : {&term.inputs, &term.inverted}) {
+                std::ranges::sort(*side);
+                side->erase(std::ranges::unique(*side).begin(), side->end());
+            }
+            std::vector<tensor> both;
+            std::ranges::set_intersection(term.inputs, term.inverted, std::back_inserter(both));
+            if (both.empty()) {
+                minterm[s] = b.op(OpCode::BITWISE_AND, term);
+            }
+        }
+        const auto check = [&](OpCode opcode, std::optional<std::uint32_t> k, std::uint32_t low, std::uint32_t high, std::string const &what) {
+            operands any;
+            for (std::uint32_t s = 0; s < minterm.size(); ++s) {
+                const auto count = static_cast<std::uint32_t>(std::popcount(s));
+                if (minterm[s] && count >= low && count <= high) {
+                    any.inputs.push_back(*minterm[s]);
+                }
+            }
+            const tensor reference = any.inputs.empty() ? zeros : b.op(OpCode::BITWISE_OR, any);
+            const tensor gate = b.op(opcode, in, k);
+            b.query(b.op(OpCode::BITWISE_XOR, {.inputs = {gate, reference}}), what + ", " + label);
+            ++queries;
+        };
+        for (std::uint32_t k = 0; k <= n; ++k) {
+            const std::string at = " " + std::to_string(k);
+            check(OpCode::BITWISE_ATLEAST, k, k, n, "atleast" + at);
+            check(OpCode::BITWISE_ATMOST, k, 0, k, "atmost" + at);
+            check(OpCode::BITWISE_EXACTLY, k, k, k, "exactly" + at);
+        }
+        check(OpCode::BITWISE_MAJORITY, std::nullopt, n / 2 + 1, n, "majority");
+        check(OpCode::BITWISE_MINORITY, std::nullopt, 0, n / 2, "minority");
+    }
+    CHECK(queries == 294);
+    // Every assignment of the five events, the least likely included (p about 0.004), occurs hundreds of times.
+    require_matches_exact(b.finish(), std::uint64_t{1} << 16);
 }

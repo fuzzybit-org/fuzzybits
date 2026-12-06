@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -278,5 +279,54 @@ TEST_CASE("fzb inspect validates a written mixed-kind file and lists the recorde
     const auto exact = runFzb("inspect " + quoted(path.string()) + " --exact", scratch);
     CHECK(exact.status != 0);
     CHECK(exact.err.find("pcfb.unsupported-query-kind") != std::string::npos);
+    std::filesystem::remove_all(scratch);
+}
+
+TEST_CASE("fzb inspect names every counting opcode", "[io][pcfb][cli]") {
+    // One operator of each counting opcode over three events; MAJORITY and MINORITY make the file declare minor 2. An
+    // opcode without a name would be summarised as RESERVED.
+    ::pcfb::builder builder;
+    std::vector<std::uint32_t> events;
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        const auto event = builder.add_sample(0.5, "x" + std::to_string(i), i + 1);
+        REQUIRE(event);
+        events.push_back(*event);
+    }
+    struct counting {
+        ::pcfb::OpCode opcode;
+        std::optional<std::uint32_t> k;
+        std::string name;
+    };
+    const std::vector<counting> ops{{::pcfb::OpCode::BITWISE_ATLEAST, 2, "ATLEAST"},
+                                    {::pcfb::OpCode::BITWISE_ATMOST, 1, "ATMOST"},
+                                    {::pcfb::OpCode::BITWISE_EXACTLY, 1, "EXACTLY"},
+                                    {::pcfb::OpCode::BITWISE_MAJORITY, std::nullopt, "MAJORITY"},
+                                    {::pcfb::OpCode::BITWISE_MINORITY, std::nullopt, "MINORITY"}};
+    for (const counting &op : ops) {
+        const auto output = builder.add_op(op.opcode, events, {}, op.k);
+        REQUIRE(output);
+        REQUIRE(builder.add_query(*output, ::pcfb::QueryKind::PROBABILITY, op.name));
+    }
+    const auto bytes = builder.finish();
+    REQUIRE(bytes);
+    const auto scratch = scratchDirectory("counting-opcodes");
+    const auto path = scratch / "counting.pcfb";
+    writeFile(path, *bytes);
+
+    const auto text = runFzb("inspect " + quoted(path.string()) + " --validate", scratch);
+    INFO(text.out << text.err);
+    REQUIRE(text.status == 0);
+    CHECK(text.err.find("validate: ok") != std::string::npos);
+    CHECK(text.out.find("schema_version  0x10002") != std::string::npos);
+    const auto json = runFzb("inspect " + quoted(path.string()) + " --json", scratch);
+    INFO(json.out << json.err);
+    REQUIRE(json.status == 0);
+    for (const counting &op : ops) {
+        INFO(op.name);
+        CHECK(text.out.find("\n  " + op.name + "  1\n") != std::string::npos);
+        CHECK(json.out.find("\"" + op.name + "\": 1") != std::string::npos);
+    }
+    CHECK(text.out.find("RESERVED") == std::string::npos);
+    CHECK(json.out.find("RESERVED") == std::string::npos);
     std::filesystem::remove_all(scratch);
 }
