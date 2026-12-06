@@ -251,9 +251,12 @@ or moved between slots, which renumbers them), update the table and the three fi
 
 Device indices are `nvidia-smi` / NVML ordinals, which follow PCI bus order; `docker --gpus device=N` takes them.
 Never derive them from CUDA's default FASTEST_FIRST ordering, which differs. Runners do not isolate
-`CUDA_VISIBLE_DEVICES` or `NVIDIA_VISIBLE_DEVICES`: a job names its device with `--gpus`. The lock file
-`/tmp/gpu-lock-<host>-N` on the host guards device N, and CI jobs and the benchmark harness hold it while they use
-the GPU. To hold a GPU by hand, run `flock /tmp/gpu-lock-<host>-N <command>` on its host.
+`CUDA_VISIBLE_DEVICES` or `NVIDIA_VISIBLE_DEVICES`: a job names its device with `--gpus`. CI's GPU jobs
+(`gpu.yml`, the smoke jobs of `images.yml`, `bench.yml` and `bench-history.yml`) run in the `public-ci` runner group,
+which has one runner per GPU, so that runner serialises them. The lock file `/tmp/gpu-lock-<host>-N` on the host
+guards device N: the benchmark harness holds it, in `bench.yml` and when run by hand, and `bench-history.yml` holds
+it around its run. `gpu.yml` and `images.yml` do not take it, so they can share the GPU with a run by hand that holds
+the lock. To hold a GPU by hand, run `flock /tmp/gpu-lock-<host>-N <command>` on its host.
 
 | Host | `--gpus` | GPU (`nvidia-smi` name) | Lock | CI target (runner) | Bench targets | Shared with |
 | --- | --- | --- | --- | --- | --- | --- |
