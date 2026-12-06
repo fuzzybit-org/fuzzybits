@@ -49,7 +49,7 @@ pass `--worktree DIR`.
 | `build NAME [TARGET...]` | sync, then `cmake --build --preset PRESET [--target T ...]` |
 | `test NAME [REGEX] [-- ARGS]` | sync, then `ctest --test-dir build/PRESET [-R REGEX] --output-on-failure ARGS` |
 | `shell NAME` | interactive shell in `/src` |
-| `status [NAME]` | list workspaces (name, state, checkout, owner, image) |
+| `status [NAME]` | list workspaces (name, state, checkout, owner, GPUs, image) |
 | `down NAME` | remove the container (the shared ccache volume stays) |
 | `prune` | remove every workspace container owned by `$USER` |
 | `doctor` | check the context, the image and the ccache volume |
@@ -65,6 +65,29 @@ Options for `sync`, `run`, `configure`, `build`, `test`:
 | `--private[=DIR]` | copy private fixtures (see below) |
 | `--env KEY=VALUE` | extra environment for the command (repeatable) |
 | `--tail N` | print only the last N lines; the full output is in the log |
+
+`up`, `shell` and the commands above also take `--gpus SPEC` (see GPUs below).
+
+## GPUs
+
+A workspace has no GPU unless it is created with `--gpus SPEC`, which `ws.sh` passes to `docker create --gpus` on an
+NVIDIA host: `all`, `device=1`, or `'"device=1,2"'` for several. The device numbers are the host's `nvidia-smi`
+indices.
+
+```shell
+scripts/dev/ws.sh up feat-x-gpu --gpus device=1        # or on the first configure/build/test
+scripts/dev/ws.sh configure feat-x-gpu --tail 3
+scripts/dev/ws.sh test feat-x-gpu 'mc\.' --tail 40     # runs on CUDA
+```
+
+- **Its commands run on CUDA.** A GPU workspace sets `ACPP_VISIBILITY_MASK=cuda` and `FUZZYBITS_BACKEND=cuda`, as CI's
+  GPU jobs do (`scripts/ci/inner-build.sh ctest-mc`). `--env ACPP_VISIBILITY_MASK=omp` runs one command on the CPU.
+- **Fixed at creation.** GPUs belong to the container. Run `down`, then create the workspace again with other
+  `--gpus`. Commands without `--gpus` use the workspace as it is.
+- **No GPU by default.** The toolchain image sets `NVIDIA_VISIBLE_DEVICES=all`. Where `nvidia` is Docker's default
+  runtime, that would give every container every GPU, so a workspace without `--gpus` sets it to `void`.
+- **Locks are yours to take.** `ws.sh` does not take the GPU host's lock files, which CI and the benchmark harness hold
+  while they use a GPU.
 
 ## Conventions
 
