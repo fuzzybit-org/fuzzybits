@@ -135,10 +135,15 @@ TEST_CASE("descriptions give every op code and partition kind a name of its own"
         CHECK(builder::name_of(op) != "unknown");
     }
     CHECK(named.size() == builder::kGateOps.size() + 6);
-    CHECK(descriptor::name_of(descriptor::partition_kind::sampler) == "sampler");
-    CHECK(descriptor::name_of(descriptor::partition_kind::gate) == "gate");
-    CHECK(descriptor::name_of(descriptor::partition_kind::tally) == "tally");
-    CHECK(descriptor::name_of(static_cast<descriptor::partition_kind>(3)) == "unknown");
+    // Partition kinds: three of their own, and `gate` and `tally` as before #282 and as the server's web UI reads them.
+    // What the sampling kind should be called is #308 (the kernel DAG and the web UI say `basic_event`).
+    using descriptor::partition_kind;
+    CHECK(descriptor::name_of(partition_kind::gate) == "gate");
+    CHECK(descriptor::name_of(partition_kind::tally) == "tally");
+    CHECK(descriptor::name_of(partition_kind::sampler) != descriptor::name_of(partition_kind::gate));
+    CHECK(descriptor::name_of(partition_kind::sampler) != descriptor::name_of(partition_kind::tally));
+    CHECK(descriptor::name_of(partition_kind::sampler) != "unknown");
+    CHECK(descriptor::name_of(static_cast<partition_kind>(3)) == "unknown");
 }
 
 TEST_CASE("gates share a kernel when they need the same op code, form and slots", "[mc][executor]") {

@@ -31,7 +31,8 @@
 // A third case pins the execution plan (describe_execution_plan, which the Python bindings and the server report) of a
 // model with every counting op, ONES and ZEROS: ATMOST, MINORITY and MAJORITY are described as the at-least gates that
 // compute them and EXACTLY as an AND of two, none with a NOT gate; constants are in no partition; every other node is
-// in the one partition it names, and the edges are the partitions' dependencies.
+// in the one partition it names, and the edges are the partitions' dependencies. The cases tagged [bug] are known bugs
+// of the plan (#308), which a ctest entry of their own expects to fail.
 //
 // Not pinned here: run-wide bitpack indices of 2^32 and more, and the sampler forms against each other
 // (mc.bitpack_identity); how the entry points (fzb run, Session, the Python bindings) choose the stream.
@@ -439,11 +440,9 @@ TEST_CASE("the execution plan describes counting gates as the at-least gates tha
     CHECK(over_inputs == 2);
     CHECK(over_complements == 1);
 
-    // ONES and ZEROS are written once, by no partition: they report partition 0.
+    // ONES and ZEROS are written once, and no partition computes them (below). Which partition they name is #308.
     CHECK(node("ones").connective == "ones");
     CHECK(node("zeros").connective == "zeros");
-    CHECK(node("ones").partition == 0);
-    CHECK(node("zeros").partition == 0);
 
     // Every other node is computed by exactly one partition, the one it names, of its layer and of its connective. A
     // partition reads only partitions of earlier layers, and the edges are its dependencies.
@@ -489,4 +488,72 @@ TEST_CASE("the execution plan describes counting gates as the at-least gates tha
     std::ranges::sort(tallied);
     std::ranges::sort(queried);
     CHECK(tallied == queried);
+}
+
+// Known bugs of the execution plan (#308). They run as their own ctest entry, mc.layer_manager_stream.bugs, which
+// passes while they fail and fails once they all pass.
+
+TEST_CASE("a node of the execution plan is in the partition it names", "[mc][stream][plan][bug][issue-308]") {
+    // A node that no partition computes, a constant gate (counting_model) or an event of constant law (mixed_law_model),
+    // reports partition 0, the first partition, which does not hold it. A value that names no partition would do.
+    for (const bool counting : {false, true}) {
+        INFO((counting ? "counting_model" : "mixed_law_model"));
+        auto model = counting ? counting_model() : mixed_law_model();
+        stats::TallyNodeMap tallies;
+        for (const auto &query : model.queries) {
+            tallies.insert_or_assign(query.node_index, stats::TallyNode{.status = stats::not_tracked, .tally_stats = {}, .node = query.node});
+        }
+        const manager_type manager(model.graph.get(), 0, tallies, kRequestedTrialsPerPass, kStream);
+        const auto plan = manager.describe_execution_plan();
+        for (const auto &node : plan.nodes) {
+            INFO("node " << node.index << " " << node.connective << ", partition " << node.partition);
+            if (node.partition < plan.partitions.size()) {
+                CHECK(std::ranges::find(plan.partitions[node.partition].nodes, node.index) != plan.partitions[node.partition].nodes.end());
+            }
+        }
+    }
+}
+
+TEST_CASE("the execution plan names an event of constant law by the op code that writes it", "[mc][stream][plan][bug][issue-308]") {
+    // The builder takes events of p = 0 and p = 1 as op codes zeros and ones (builder/layer.h) and writes their
+    // bitpacks once; no kernel samples them, yet the plan reports `sample`.
+    auto model = mixed_law_model();
+    stats::TallyNodeMap tallies;
+    for (const auto &query : model.queries) {
+        tallies.insert_or_assign(query.node_index, stats::TallyNode{.status = stats::not_tracked, .tally_stats = {}, .node = query.node});
+    }
+    const manager_type manager(model.graph.get(), 0, tallies, kRequestedTrialsPerPass, kStream);
+    const auto plan = manager.describe_execution_plan();
+    std::unordered_map<std::int32_t, std::string> connective;
+    for (const auto &node : plan.nodes) {
+        connective[node.index] = node.connective;
+    }
+    CHECK(connective.at(static_cast<std::int32_t>(kEventId)) == "sample");
+    CHECK(connective.at(static_cast<std::int32_t>(kNeverId)) == "zeros");
+    CHECK(connective.at(static_cast<std::int32_t>(kAlwaysId)) == "ones");
+}
+
+TEST_CASE("the execution plan's partitions have the kind the kernel DAG gives their nodes", "[mc][stream][plan][bug][issue-308]") {
+    // The kernel DAG, the plan's coarse view, calls sampled events `basic_event`, as the plan's partitions did before
+    // #282 and as the server's web UI still expects; the plan now calls their partitions `sampler`.
+    auto model = mixed_law_model();
+    stats::TallyNodeMap tallies;
+    for (const auto &query : model.queries) {
+        tallies.insert_or_assign(query.node_index, stats::TallyNode{.status = stats::not_tracked, .tally_stats = {}, .node = query.node});
+    }
+    const manager_type manager(model.graph.get(), 0, tallies, kRequestedTrialsPerPass, kStream);
+    const auto plan = manager.describe_execution_plan();
+    std::unordered_map<std::int32_t, std::string> group_kind;
+    for (const auto &node : manager.describe_kernel_dag().nodes) {
+        group_kind[node.index] = node.kind;
+    }
+    for (const auto &partition : plan.partitions) {
+        if (partition.kind == fuzzybits::mc::executor::descriptor::partition_kind::tally) {
+            continue;
+        }
+        for (const std::int32_t index : partition.nodes) {
+            INFO("partition " << partition.id << " (" << partition.operation << "), node " << index);
+            CHECK(fuzzybits::mc::executor::descriptor::name_of(partition.kind) == group_kind.at(index));
+        }
+    }
 }

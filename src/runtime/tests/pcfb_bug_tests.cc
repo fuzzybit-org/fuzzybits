@@ -1,6 +1,7 @@
-// Known bugs of the runtime's .pcfb loader (pdag_from_circuit): valid files that `fzb run` refuses. Each case
-// builds its file with the pinned pcfb::builder, checks that pcfb::validate accepts it, and expects run_pcfb to
-// answer it like compile::exact_probability. Fails on develop until its issue is fixed. Labelled `bug` and `mc`.
+// Known bugs of the runtime's .pcfb loader (pdag_from_circuit): valid files that `fzb run` refuses, or answers
+// against the file contract. Each case builds its file with the pinned pcfb::builder; most check that
+// pcfb::validate accepts it and expect run_pcfb to answer it like compile::exact_probability. Fails on develop until
+// its issue is fixed. Labelled `bug` and `mc`.
 
 #include "compile/exact_eval.h"
 #include "pcfb.h"
@@ -66,6 +67,34 @@ TEST_CASE("fzb run accepts SAMPLE event ids of 2^31 and above", "[bug][runtime][
     auto bytes = b.finish();
     REQUIRE(bytes);
     require_runs_like_exact(*bytes);
+}
+
+// docs/pc-pcfb.md (`event_id`): the id selects the event's counter-based PRNG stream, and pcfb's spec (§4) asks that
+// streams derive from (event_id, sample index, iteration). The loader places each SAMPLE at PDAG index event_id +
+// shift, where the shift is 1 when the file's smallest id is 1 (index 1 is the PDAG's constant) and 0 otherwise, and
+// the sampler keys the counter's node word on that index. So an event draws other trials when the file also holds an
+// event of id 1, even one no query reads. With the same seed and trials, event 7 must count the same hits in each file.
+TEST_CASE("an event's trials do not depend on which other event ids the file holds", "[bug][runtime][mc][pcfb][issue-307]") {
+    const auto hits_of_event_7 = [](const std::optional<std::uint32_t> other) {
+        pcfb::builder b;
+        if (other) {
+            REQUIRE(b.add_sample(0.5, "other", *other));
+        }
+        auto event = b.add_sample(0.3, "e7", 7);
+        REQUIRE(event);
+        REQUIRE(b.add_query(*event, pcfb::QueryKind::PROBABILITY, "e7"));
+        auto bytes = b.finish();
+        REQUIRE(bytes);
+        fuzzybits::runtime::RunOptions options;
+        options.trials = kTrials;
+        options.backend = fuzzybits::testing::backend();
+        const auto results = fuzzybits::runtime::run_pcfb(fuzzybits::runtime::load_pcfb(*bytes), options);
+        REQUIRE(results.size() == 1);
+        return results[0].hits;
+    };
+    const std::uint64_t alone = hits_of_event_7(std::nullopt);
+    CHECK(hits_of_event_7(2) == alone);
+    CHECK(hits_of_event_7(1) == alone);
 }
 
 // pcfb::validate accepts a SampleArgs.threshold within 1 ULP of floor(p * 2^64), and pcfb::builder's explicit
