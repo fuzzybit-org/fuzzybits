@@ -234,29 +234,43 @@ Install it on every self-hosted runner host:
 A rejected job fails in "Set up runner" with `runner job guard: job rejected …`. Once a host is configured, the
 `hygiene` step `Private submodules stay out of CI` fails on any self-hosted runner that lacks the hook.
 
-## GPU device mapping (xerxes / shelly)
+## GPU hosts
 
-xerxes exposes **two** physical GPUs to Docker. Runners do not isolate
-`CUDA_VISIBLE_DEVICES` / `NVIDIA_VISIBLE_DEVICES` (both unset). `gpu.yml`
-selects devices with `docker run --rm --gpus device=<n>` using **nvidia-smi /
-NVML** ordinals (same as the harness table). CUDA's default FASTEST_FIRST
-ordering differs on this host — never derive `device=N` from CUDA ordinals.
-The GPU mapping probe fails when an index selects another GPU than the
-registry's `gpu_name`:
+This section is the one place that says which GPU each device index selects, which lock file guards it and what else
+runs on it. Other docs and comments link here instead of repeating it. Code reads the same facts as data:
 
-| Job | Runner (group `public-ci`) | `--gpus` | Device inside the container |
-| --- | --- | --- | --- |
-| `sm70` (generic then cuda-sm70) | `sm_70`, `v100s` (`fzb-xerxes-5`) | `device=1` | Tesla V100S-PCIE-32GB |
-| `sm86` | `sm_86`, `rtx_3070` (`fzb-xerxes-3`) | `device=0` | NVIDIA GeForce RTX 3070 |
-| `sm120` | `sm_120`, `fast`, `rtx_5060ti_8gb` (`shelly-1`) | `device=0` | NVIDIA GeForce RTX 5060 Ti |
-| sm_75 / `fzb-xerxes-4` | excluded (`gpu-runners`) | — | that group does not serve public repositories |
+- [`.github/hardware.json`](../.github/hardware.json), for CI: `docker_gpus` and `gpu_name`;
+- `TARGETS` in [`benchmarks/harness/cli.py`](../benchmarks/harness/cli.py), for the benchmarks: `gpus`, `device`,
+  `lock_path` and `runner`;
+- the jobs' `env` in [`bench-history.yml`](../.github/workflows/bench-history.yml), which repeats the harness's.
 
-`public-ci` holds exactly one runner per physical device (xerxes-5, xerxes-3,
-shelly-1, mbp-1), so the runner serialises jobs on its GPU. `gpu-runners`
-(xerxes-1/2/4) also carries `sm_70`/`v100s` labels for other repositories on
-the same V100S; every job here pins `group: public-ci`, and `gpu-runners` must
-keep "Allow public repositories" off. GPU jobs have no concurrency groups: a
-group keeps only one pending job and cancels the rest.
+`tests/python/test_hw_targets.py` fails when this table and those three disagree, and when any other file ties a
+device index or lock to a GPU model. At run time, the GPU mapping probe of `gpu.yml` and `images.yml`, and the
+harness's `guards.require_device`, fail when an index selects another GPU. When a host's GPUs change (added, removed
+or moved between slots, which renumbers them), update the table and the three files together.
+
+Device indices are `nvidia-smi` / NVML ordinals, which follow PCI bus order; `docker --gpus device=N` takes them.
+Never derive them from CUDA's default FASTEST_FIRST ordering, which differs. Runners do not isolate
+`CUDA_VISIBLE_DEVICES` or `NVIDIA_VISIBLE_DEVICES`: a job names its device with `--gpus`. The lock file
+`/tmp/gpu-lock-<host>-N` on the host guards device N, and CI jobs and the benchmark harness hold it while they use
+the GPU. To hold a GPU by hand, run `flock /tmp/gpu-lock-<host>-N <command>` on its host.
+
+| Host | `--gpus` | GPU (`nvidia-smi` name) | Lock | CI target (runner) | Bench targets | Shared with |
+| --- | --- | --- | --- | --- | --- | --- |
+| xerxes | `device=0` | NVIDIA GeForce RTX 3070 (`sm_86`, 8 GB, PCI 06:00.0) | `/tmp/gpu-lock-xerxes-0` | `sm86` (`fzb-xerxes-3`) | `rtx3070`, `rtx3070-isolated` | the live and dev fuzzybits-server |
+| xerxes | `device=1` | Tesla V100S-PCIE-32GB (`sm_70`, PCI 42:00.0) | `/tmp/gpu-lock-xerxes-1` | `sm70` (`fzb-xerxes-5`) | `v100s` | a resident llama-server |
+| xerxes | `device=2` | Tesla V100S-PCIE-32GB (`sm_70`, PCI 43:00.0) | — | — | — | the same llama-server |
+| shelly | `device=0` | NVIDIA GeForce RTX 5060 Ti (`sm_120`, 8 GB) | `/tmp/gpu-lock-shelly-0` | `sm120` (`shelly-1`) | `rtx5060ti` | VLLM and an owner Python service, which leave about 0.5 GiB free |
+| bubs | none: `scripts/ci/amd-docker-args.sh` | Radeon Pro 5500M (`gfx1012`, 8 GB, HIP) | `/tmp/gpu-lock-bubs-amd-0` | `gfx1012` (`mbp-1`) | `gfx1012` | the host's desktop, which keeps about 4 GiB |
+
+Each `gpu.yml` job tests the generic (SSCP) build; `sm70` also tests the `cuda-sm70` (SMCP) build on the same GPU
+(`gpu_test_smcp`). `public-ci` holds exactly one runner per physical device (xerxes-5, xerxes-3, shelly-1, mbp-1),
+so the runner serialises jobs on its GPU. The `gpu.yml` and `images.yml` GPU jobs have no job-level concurrency
+groups, as a group keeps only one pending job and cancels the rest; the bench jobs' groups are in
+[benchmarks.md](benchmarks.md#pr-gate-ci). `gpu-runners` (xerxes-1/2/4) also carries `sm_70`/`v100s` labels for other repositories; every
+job here pins `group: public-ci`, and `gpu-runners` must keep "Allow public repositories" off. The registry's `sm75`
+target (`fzb-xerxes-4`, GTX 1660 Super) is in `gpu-runners`, so only `gpu-diagnostics.yml` runs it, and tolerates
+its failure (`diagnostics_optional`).
 
 ## Hardware targets and `SKIP_*` variables
 
@@ -293,14 +307,9 @@ line in `hw-targets.yml`'s `env`, and its variable in
 `.github/actionlint.yaml`.
 
 A target's `docker_gpus` is `docker --gpus` syntax over the host's `nvidia-smi`
-indices (never CUDA ordinals). Those indices move when a host's GPUs are
-added, removed or moved between slots, so every target with `docker_gpus`
-also names its GPU in `gpu_name`, as `nvidia-smi --query-gpu=name` prints it
-(`hw_targets.py check` refuses a target without it). The GPU mapping probe of
-`gpu.yml` and `images.yml` fails when the index selects another GPU. The
-benchmark harness checks its own targets the same way, and
-`tests/python/test_hw_targets.py` keeps its device indices and those of
-`bench-history.yml` equal to the registry's.
+indices, and every target with it names its GPU in `gpu_name`, as
+`nvidia-smi --query-gpu=name` prints it (`hw_targets.py check` refuses a target
+without it). Which GPU each index is, and how that is kept true: [GPU hosts](#gpu-hosts).
 
 ## How to bump pins
 

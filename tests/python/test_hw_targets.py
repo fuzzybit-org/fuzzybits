@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -121,16 +122,19 @@ def test_bench_history_runs_on_matches_registry(job: str, target: str):
     assert _workflow("bench-history.yml")["jobs"][job]["runs-on"] == TARGETS[target]["runs_on"]
 
 
-# docker_gpus names nvidia-smi indices, which move when a host's GPUs change: every copy of a target's index must move
-# with the registry's, and a lock file /tmp/gpu-lock-<host>-N guards device N.
+# docker_gpus names nvidia-smi indices, which move when a host's GPUs change. docs/ci-toolchain.md#gpu-hosts is the one
+# place that says which GPU each index selects; the registry, the harness and bench-history.yml hold the same indices as
+# data, and a lock file /tmp/gpu-lock-<host>-N guards device N.
 @pytest.mark.parametrize(
     ("job", "target"),
     [("measure-v100s", "sm70"), ("measure-rtx3070", "sm86"), ("measure-rtx5060ti", "sm120")],
 )
 def test_bench_history_devices_match_registry(job: str, target: str):
+    from benchmarks.harness.cli import TARGETS as BENCH_TARGETS
+
     env = _workflow("bench-history.yml")["jobs"][job]["env"]
     assert env["DOCKER_GPUS"] == TARGETS[target]["docker_gpus"]
-    assert env["LOCK_PATH"].endswith("-" + TARGETS[target]["docker_gpus"].removeprefix("device="))
+    assert env["LOCK_PATH"] == BENCH_TARGETS[env["TARGET"]]["lock_path"]
 
 
 @pytest.mark.parametrize(
@@ -143,7 +147,95 @@ def test_bench_harness_devices_match_registry(bench_target: str, target: str):
     bench = BENCH_TARGETS[bench_target]
     assert bench["gpus"] == TARGETS[target]["docker_gpus"]
     assert bench["device"] == TARGETS[target]["gpu_name"]
-    assert bench["lock_path"].endswith("-" + bench["gpus"].removeprefix("device="))
+    assert bench["lock_path"] == f"/tmp/gpu-lock-{bench['lock_host']}-{bench['gpus'].removeprefix('device=')}"
+
+
+GPU_HOSTS_DOC = ROOT / "docs" / "ci-toolchain.md"
+
+
+def _gpu_hosts_section() -> tuple[int, int]:
+    """First and last line numbers (1-based) of the GPU hosts section of docs/ci-toolchain.md."""
+    lines = GPU_HOSTS_DOC.read_text(encoding="utf-8").splitlines()
+    start = lines.index("## GPU hosts") + 1
+    end = next((n for n in range(start + 1, len(lines) + 1) if lines[n - 1].startswith("## ")), len(lines) + 1) - 1
+    return start, end
+
+
+def _gpu_hosts_rows() -> list[list[str]]:
+    """Cells of each row of the GPU hosts table: host, --gpus, GPU, lock, CI target, bench targets, shared with."""
+    start, end = _gpu_hosts_section()
+    lines = GPU_HOSTS_DOC.read_text(encoding="utf-8").splitlines()[start - 1 : end]
+    table = [line for line in lines if line.startswith("| ")][2:]  # past the header and the delimiter row
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in table]
+    assert rows and all(len(row) == 7 for row in rows), rows
+    return rows
+
+
+def _code(cell: str) -> list[str]:
+    return re.findall(r"`([^`]+)`", cell)
+
+
+def test_gpu_hosts_table_matches_the_registry_and_the_harness():
+    from benchmarks.harness.cli import TARGETS as BENCH_TARGETS
+
+    rows = _gpu_hosts_rows()
+    ci_rows = {}
+    for host, gpus, gpu, lock, ci_target, bench_targets, _shared in rows:
+        name = gpu.split(" (")[0]
+        if gpus.startswith("`device="):
+            index = _code(gpus)[0].removeprefix("device=")
+            assert _code(lock) in ([], [f"/tmp/gpu-lock-{host}-{index}"]), (host, gpus, lock)
+        if _code(ci_target):
+            ci_rows[_code(ci_target)[0]] = (_code(gpus), name)
+        for bench_name in _code(bench_targets):
+            bench = BENCH_TARGETS[bench_name]
+            assert (bench["lock_host"], [bench["lock_path"]]) == (host, _code(lock)), bench_name
+            assert bench["runner"] in _code(ci_target), bench_name
+            if bench["gpus"]:
+                assert ([bench["gpus"]], bench["device"]) == (_code(gpus), name), bench_name
+    self_hosted = {n for n, spec in TARGETS.items() if isinstance(spec["runs_on"], dict)}
+    reachable = {n for n in self_hosted if TARGETS[n]["runs_on"]["group"] == "public-ci"}
+    assert set(ci_rows) == reachable
+    for target, spec in TARGETS.items():
+        if spec.get("docker_gpus"):
+            assert ci_rows[target] == ([spec["docker_gpus"]], spec["gpu_name"]), target
+    listed = {bench_name for row in rows for bench_name in _code(row[5])}
+    assert listed == {n for n, bench in BENCH_TARGETS.items() if bench.get("lock_path")}
+
+
+# A line ties a GPU to a device when it names a device index or lock and a GPU model. Line-based, so it misses a tie
+# split across lines; it caught every copy of the old map the GPU hosts section replaced.
+_DEVICE_REF = re.compile(r"device=\d|\bGPUs? \d\b|\bindex \d\b|gpu-lock-[a-z]+-(?:amd-)?\d|\block-\d\b")
+_GPU_MODEL = re.compile(
+    r"v100s?|(?:rtx|gtx)[ _]?\d{4}|\b(?:1660|3070|5060)|gfx\d{3,4}|5500m|\bsm_?(?:70|75|86|120)\b", re.IGNORECASE
+)
+_TEXT_SUFFIXES = {".md", ".yml", ".yaml", ".json", ".py", ".sh", ".toml", ".txt", ".ts", ".tsx", ".cc", ".h", ".cmake"}
+_TOP_LEVEL_SKIPS = {"extern", "input", "build", "dist", "out", "wheelhouse"}  # submodules, models, build trees
+
+
+def test_only_the_gpu_hosts_section_ties_a_device_to_a_gpu():
+    start, end = _gpu_hosts_section()
+    offenders = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        top = Path(dirpath) == ROOT
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if not (top and d in _TOP_LEVEL_SKIPS)
+            and d not in {"node_modules", "__pycache__"}
+            and (d == ".github" or not d.startswith("."))
+        ]
+        for filename in filenames:
+            path = Path(dirpath, filename)
+            rel = path.relative_to(ROOT).as_posix()
+            if rel == "CHANGELOG.md" or not (path.suffix in _TEXT_SUFFIXES or filename.startswith("Dockerfile")):
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if path == GPU_HOSTS_DOC and start <= number <= end:
+                    continue
+                if _DEVICE_REF.search(line) and _GPU_MODEL.search(line):
+                    offenders.append(f"{rel}:{number}: {line.strip()}")
+    assert not offenders, "link to docs/ci-toolchain.md#gpu-hosts instead:\n" + "\n".join(offenders)
 
 
 def test_a_target_with_docker_gpus_names_its_gpu():

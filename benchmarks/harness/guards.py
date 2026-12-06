@@ -424,8 +424,8 @@ def wait_for_idle(
     """Return a snapshot of load (and GPU occupancy; ``amd`` reads KFD instead of NVML).
 
     Exclusive GPUs (``shared_device=False``) raise ``GuardError`` if compute
-    apps stay present. Shared GPUs (rtx3070, rtx5060ti) record foreign processes and
-    return immediately — they never refuse or skip because of them. Host
+    apps stay present. Shared GPUs (targets with ``shared_device``) record foreign processes
+    and return immediately — they never refuse or skip because of them. Host
     loadavg is ignored for GPU jobs (sibling GPU / Tdarr / Plex on xerxes).
     """
     last: dict[str, Any] = {}
@@ -469,7 +469,10 @@ def require_device(snapshot: Mapping[str, Any], expected: str | None) -> None:
     """
     name = (snapshot.get("gpu") or {}).get("name")
     if expected and name and name != expected:
-        raise GuardError(f"--gpus selects {name!r}, not the target's {expected!r}: update its device index in TARGETS")
+        raise GuardError(
+            f"--gpus selects {name!r}, not the target's {expected!r}: "
+            "update docs/ci-toolchain.md#gpu-hosts and the files it names"
+        )
 
 
 def snapshot_load(context: str | None, gpus: str | None = None, *, amd: bool = False) -> dict[str, Any]:

@@ -65,14 +65,11 @@ from .verdict import (
     gpu_total_verdict,
 )
 
-# Device indices are nvidia-smi / NVML / docker `--gpus device=N` ordinals,
-# matching .github/hardware.json. Do not derive them from CUDA's default
-# FASTEST_FIRST ordering. They move when a host's GPUs change, so a run checks
-# that its index selects `device` (guards.require_device). On xerxes:
-#   GPU 0 = RTX 3070    (PCI 06:00.0), lock /tmp/gpu-lock-xerxes-0
-#   GPU 1 = Tesla V100S (PCI 42:00.0), lock /tmp/gpu-lock-xerxes-1
-#   GPU 2 = Tesla V100S (PCI 43:00.0), no target
-# shelly: GPU 0 = RTX 5060 Ti (sm_120), lock /tmp/gpu-lock-shelly-0
+# `gpus` is a docker `--gpus` value over the host's nvidia-smi indices, `device`
+# the nvidia-smi name of the GPU it must select (guards.require_device), and
+# `lock_path` the lock that guards it. Which GPU each index selects, which lock
+# guards it and what else uses it: docs/ci-toolchain.md#gpu-hosts, whose table
+# tests/python/test_hw_targets.py keeps equal to these and the CI registry.
 TARGETS: dict[str, dict[str, Any]] = {
     "cpu": {
         "docker_context": "gateway",
@@ -104,8 +101,8 @@ TARGETS: dict[str, dict[str, Any]] = {
         "models_dir": "/tmp/fuzzybits-bench/input",
         "work_dir": "/tmp/fuzzybits-bench/work",
         "jit_volume": "fuzzybits-bench-jit-v100s",
-        # A resident llama-server holds most of this GPU's memory and keeps a
-        # CUDA context open, so it is shared and report-only.
+        # Other services keep CUDA contexts on this GPU (GPU hosts table), so it
+        # is shared and report-only.
         "shared_device": True,
         "report_only": True,
     },
@@ -123,10 +120,10 @@ TARGETS: dict[str, dict[str, Any]] = {
         "models_dir": "/tmp/fuzzybits-bench/input",
         "work_dir": "/tmp/fuzzybits-bench/work",
         "jit_volume": "fuzzybits-bench-jit-rtx3070",
-        # Screening run: co-runs with owner services (live.fuzzybit.org and
-        # dev.fuzzybit.org keep CUDA contexts here). The idle guard records
-        # foreign load and never refuses; /tmp/gpu-lock-xerxes-0 still
-        # serializes our jobs. A flagged screen asks for rtx3070-isolated.
+        # Screening run beside the services that share this GPU (GPU hosts
+        # table). The idle guard records foreign load and never refuses; the
+        # lock still serializes our jobs. A flagged screen asks for
+        # rtx3070-isolated.
         "shared_device": True,
         "report_only": True,
     },
@@ -161,14 +158,14 @@ TARGETS: dict[str, dict[str, Any]] = {
         "models_dir": "/tmp/fuzzybits-bench/input",
         "work_dir": "/tmp/fuzzybits-bench/work",
         "jit_volume": "fuzzybits-bench-jit-rtx5060ti",
-        # Co-run with VLLM / owner python (~7 GiB resident, ~0.5 GiB free).
+        # Other services hold most of this GPU's memory (GPU hosts table).
         "shared_device": True,
         "report_only": True,
     },
     # bubs (mbp-1, public-ci / amd-gpu): Radeon Pro 5500M 8 GB (Navi 14,
     # gfx1012, RDNA1, 24 CUs) via the HIP backend + SSCP JIT. No --gpus:
     # scripts/ci/amd-docker-args.sh passes /dev/kfd and the GPU's render node.
-    # The host desktop keeps ~4 GiB of VRAM, and the fuzzybits-ci runners share
+    # The GPU is shared (GPU hosts table), and the fuzzybits-ci runners share
     # the CPU; report-only.
     "gfx1012": {
         "docker_context": "bubs-mbp",

@@ -110,16 +110,15 @@ with HIP/ROCm (0.75 GiB before; `ci/amd-gpu-hip`), **cuda12.8-sm70 0.44 GiB**
 
 ## How to run
 
-GPU device mapping (xerxes Docker; the registry is `.github/hardware.json`,
-whose `gpu_name` the GPU jobs check). Indices are nvidia-smi / NVML /
-`--gpus device=N`, **not** CUDA FASTEST_FIRST, which orders them differently:
+The image variants each CI GPU smokes (which host and `--gpus` index each GPU has:
+[GPU hosts](ci-toolchain.md#gpu-hosts)):
 
-| host GPU | `--gpus` | image variant |
-|---|---|---|
-| RTX 3070 (`sm_86`) | `device=0` | `cuda12.8-sm86` **and** `generic` |
-| Tesla V100S (`sm_70`) | `device=1` (`device=2` is a second V100S) | `cuda12.8-sm70` **and** `generic` |
-| RTX 5060 Ti (`sm_120`, shelly-1) | `device=0` | `cuda12.8-sm120` **and** `generic` |
-| Radeon Pro 5500M 8 GB (`gfx1012`, bubs / mbp-1) | none; `$(scripts/ci/amd-docker-args.sh)` | `generic` only |
+| GPU | image variant |
+|---|---|
+| RTX 3070 (`sm_86`) | `cuda12.8-sm86` **and** `generic` |
+| Tesla V100S (`sm_70`) | `cuda12.8-sm70` **and** `generic` |
+| RTX 5060 Ti (`sm_120`) | `cuda12.8-sm120` **and** `generic` |
+| Radeon Pro 5500M 8 GB (`gfx1012`) | `generic` only, with `$(scripts/ci/amd-docker-args.sh)` instead of `--gpus` |
 
 The smoke job on each GPU runs both of its variants. SMCP-only images skip the
 OpenMP smoke: they carry no host kernels.

@@ -87,8 +87,6 @@ def test_xerxes_gpu_indices_match_nvml_harness_table():
     assert isolated["shared_device"] is False
     assert not isolated.get("report_only")
     assert TARGETS["cpu"]["report_only"] is True
-    assert TARGETS["rtx5060ti"]["gpus"] == "device=0"
-    assert TARGETS["rtx5060ti"]["lock_path"] == "/tmp/gpu-lock-shelly-0"
     assert TARGETS["rtx5060ti"]["shared_device"] is True
     assert TARGETS["rtx5060ti"]["report_only"] is True
     assert TARGETS["rtx5060ti"]["profiler"] is None
