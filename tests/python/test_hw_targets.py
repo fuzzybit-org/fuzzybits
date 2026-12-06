@@ -206,15 +206,35 @@ def test_gpu_hosts_table_matches_the_registry_and_the_harness():
 # A line ties a GPU to a device when it names a device index or lock and a GPU model. Line-based, so it misses a tie
 # split across lines; it caught every copy of the old map the GPU hosts section replaced.
 _DEVICE_REF = re.compile(r"device=\d|\bGPUs? \d\b|\bindex \d\b|gpu-lock-[a-z]+-(?:amd-)?\d|\block-\d\b")
-_GPU_MODEL = re.compile(
-    r"v100s?|(?:rtx|gtx)[ _]?\d{4}|\b(?:1660|3070|5060)|gfx\d{3,4}|5500m|\bsm_?(?:70|75|86|120)\b", re.IGNORECASE
-)
 _TEXT_SUFFIXES = {".md", ".yml", ".yaml", ".json", ".py", ".sh", ".toml", ".txt", ".ts", ".tsx", ".cc", ".h", ".cmake"}
 _TOP_LEVEL_SKIPS = {"extern", "input", "build", "dist", "out", "wheelhouse"}  # submodules, models, build trees
 
 
+def _gpu_model_pattern() -> re.Pattern[str]:
+    """The GPU models the hosts table and the registry name, so a new GPU needs no edit here.
+
+    A model is its number with any letter prefix (V100, 3070, 5500, a future A100 or MI210) and its architecture
+    (sm_86, gfx1012); any RTX/GTX number and gfx target count too. Matched anywhere, so rtx3070 and v100s count.
+    """
+    names = [row[2] for row in _gpu_hosts_rows()] + [str(spec["device"]) for spec in TARGETS.values()]
+    models = {m for name in names for m in re.findall(r"\b([A-Z]{0,2}\d{3,4})[A-Z]?\b", name)}
+    archs = {f"sm_?{arch}" for name in [*names, *TARGETS] for arch in re.findall(r"\bsm_?(\d{2,3})\b", name)}
+    alternatives = sorted(map(re.escape, models)) + sorted(archs) + [r"(?:rtx|gtx)[ _]?\d{4}", r"gfx\d{3,4}"]
+    return re.compile("|".join(alternatives), re.IGNORECASE)
+
+
+def test_gpu_model_pattern_covers_the_registry():
+    # The scan below passes vacuously if this pattern stops matching the forms the repository writes.
+    model = _gpu_model_pattern()
+    written = ("Tesla V100S", "v100s", "rtx3070", "rtx_5060ti", "GTX 1660 Super", "Radeon Pro 5500M", "gfx1012")
+    for text in (*written, "sm_120", "sm70"):
+        assert model.search(text), text
+    assert not model.search("8 GB, PCI 06:00.0, macos-26")
+
+
 def test_only_the_gpu_hosts_section_ties_a_device_to_a_gpu():
     start, end = _gpu_hosts_section()
+    model = _gpu_model_pattern()
     offenders = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
         top = Path(dirpath) == ROOT
@@ -233,7 +253,7 @@ def test_only_the_gpu_hosts_section_ties_a_device_to_a_gpu():
             for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if path == GPU_HOSTS_DOC and start <= number <= end:
                     continue
-                if _DEVICE_REF.search(line) and _GPU_MODEL.search(line):
+                if _DEVICE_REF.search(line) and model.search(line):
                     offenders.append(f"{rel}:{number}: {line.strip()}")
     assert not offenders, "link to docs/ci-toolchain.md#gpu-hosts instead:\n" + "\n".join(offenders)
 
