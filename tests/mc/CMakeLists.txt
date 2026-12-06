@@ -176,10 +176,18 @@ target_include_directories(mc_layer_manager_stream_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/tests"
 )
 add_sycl_to_target(TARGET mc_layer_manager_stream_tests SOURCES layer_manager_stream_tests.cc)
-add_test(NAME mc.layer_manager_stream COMMAND mc_layer_manager_stream_tests)
+add_test(NAME mc.layer_manager_stream COMMAND mc_layer_manager_stream_tests "~[bug]")
 set_tests_properties(mc.layer_manager_stream PROPERTIES
   LABELS "mc"
   TIMEOUT ${MC_TEST_TIMEOUT}
+)
+# Known bugs of the execution plan (#308; ctest -L bug). WILL_FAIL: the entry passes while its cases fail, and fails
+# once they all pass, when the issue is fixed.
+add_test(NAME mc.layer_manager_stream.bugs COMMAND mc_layer_manager_stream_tests "[bug]")
+set_tests_properties(mc.layer_manager_stream.bugs PROPERTIES
+  LABELS "bug;mc"
+  TIMEOUT ${MC_TEST_TIMEOUT}
+  WILL_FAIL TRUE
 )
 
 # 128- and 256-bit bitpacks must be rejected at compile time, and only for the

@@ -621,6 +621,40 @@ TEST_CASE("the strided, lockstep and chunked forms reproduce the reference bitpa
     }
 }
 
+TEST_CASE("a pass's counter word 3 varies exactly when its bitpacks cross a multiple of 2^32", "[mc][prng]") {
+    // word3_varies picks sample_strided's loop: with it false, every bitpack of the pass takes the first one's word 3.
+    // A pass that ends on the last bitpack below a multiple of 2^32 does not cross it; one that starts a bitpack later
+    // crosses it at its last bitpack. Passes start at low words 0 and 2^32 - 1 too, and the multiple is the first or the
+    // one whose carry runs through 25 bits.
+    for (const std::uint64_t base : {kWrap, (kHighWords / 2) * kWrap}) {
+        for (const std::uint32_t count : {1u, 2u, 203u, 0x80000000u, ~0u}) {
+            for (const std::uint64_t first : {base - kWrap, base - count, base - count + 1, base - 1}) {
+                const bernoulli::pass_stream pass(kStream, 9, first);
+                INFO("first=" << first << " count=" << count);
+                CHECK(pass.word3_varies(count) == (pass.word3_of(count - 1) != pass.word3_of(0)));
+            }
+        }
+        CHECK_FALSE(bernoulli::pass_stream(kStream, 9, base - 1).word3_varies(0));
+    }
+    // On both sides of the boundary, the strided form writes the reference bitpacks, 7 work-items to a pass.
+    constexpr std::uint32_t kPacks = 203;
+    const auto threshold = pcfb::probability_to_threshold(0.3125);
+    for (const std::uint64_t first : {kWrap - kPacks, kWrap - kPacks + 1}) {
+        INFO("first=" << first);
+        const bernoulli::pass_stream pass(prng::expanded_stream::of(kStream), 9, first);
+        CHECK(pass.word3_varies(kPacks) == (first == kWrap - kPacks + 1));
+        std::vector<std::uint64_t> reference(kPacks);
+        for (std::uint32_t s = 0; s < kPacks; ++s) {
+            reference[s] = bernoulli::sample(pass, s, threshold);
+        }
+        std::vector<std::uint64_t> out(kPacks);
+        for (std::uint32_t item = 0; item < 7; ++item) {
+            bernoulli::sample_strided(out.data(), item, 7, kPacks, pass, threshold);
+        }
+        CHECK(out == reference);
+    }
+}
+
 TEST_CASE("trials are Bernoulli(T / 2^64), uniform over bit positions and independent of neighbours", "[mc][prng][statistics]") {
     constexpr std::uint32_t kPacks = 1u << 16; // 4 Mi trials per probability; also the bitpacks per pass
     // Node 3's first pass in the default stream (seed 372, device 0), and neighbours that each differ from it in one
