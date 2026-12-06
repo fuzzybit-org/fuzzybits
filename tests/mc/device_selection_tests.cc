@@ -157,4 +157,12 @@ TEST_CASE("every kernel must be submitted after the kernels it depends on", "[mc
     CHECK_NOTHROW(check_submission_order({a, b}));
     CHECK_THROWS_AS(check_submission_order({b, a}), std::logic_error);
     CHECK_THROWS_AS(check_submission_order({b}), std::logic_error);
+
+    // A diamond: d reads b and c, which both read a. Every dependency of a kernel counts, not only its first.
+    const auto c = std::make_shared<no_kernel>(queue, std::vector<std::shared_ptr<queueable_base>>{a});
+    const auto d = std::make_shared<no_kernel>(queue, std::vector<std::shared_ptr<queueable_base>>{b, c});
+    CHECK_NOTHROW(check_submission_order({a, b, c, d}));
+    CHECK_NOTHROW(check_submission_order({a, c, b, d}));
+    CHECK_THROWS_AS(check_submission_order({a, b, d, c}), std::logic_error);
+    CHECK_THROWS_AS(check_submission_order({a, b, d}), std::logic_error);
 }

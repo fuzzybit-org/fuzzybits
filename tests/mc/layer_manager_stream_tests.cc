@@ -28,12 +28,20 @@
 // and one with p = 1, the only basic-event kernel samples the sampled event; the constants' bitpacks are written once,
 // when their arena slots are allocated, so their tallies count exactly 0 and all trials after every pass.
 //
+// A third case pins the execution plan (describe_execution_plan, which the Python bindings and the server report) of a
+// model with every counting op, ONES and ZEROS: ATMOST, MINORITY and MAJORITY are described as the at-least gates that
+// compute them and EXACTLY as an AND of two, none with a NOT gate; constants are in no partition; every other node is
+// in the one partition it names, and the edges are the partitions' dependencies. The cases tagged [bug] are known bugs
+// of the plan (#308), which a ctest entry of their own expects to fail.
+//
 // Not pinned here: run-wide bitpack indices of 2^32 and more, and the sampler forms against each other
 // (mc.bitpack_identity); how the entry points (fzb run, Session, the Python bindings) choose the stream.
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "mc/event/basic_event.h"
+#include "mc/executor/descriptor/node.h"
+#include "mc/executor/descriptor/partition.h"
 #include "mc/executor/layer_manager.h"
 #include "mc/kernel/sampler/sampler.h"
 #include "mc/prng/bernoulli/sample.h"
@@ -46,13 +54,19 @@
 
 #include <sycl/sycl.hpp>
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -126,6 +140,35 @@ fuzzybits::runtime::ReconstructedPdag mixed_law_model() {
     REQUIRE(builder.add_query(*sampled, pcfb::QueryKind::PROBABILITY, "x"));
     REQUIRE(builder.add_query(*never, pcfb::QueryKind::PROBABILITY, "never"));
     REQUIRE(builder.add_query(*always, pcfb::QueryKind::PROBABILITY, "always"));
+    const auto bytes = builder.finish();
+    REQUIRE(bytes);
+    return fuzzybits::runtime::pdag_from_circuit(fuzzybits::runtime::load_pcfb(*bytes));
+}
+
+/// Five events, p = 0.1 to 0.5, with ATLEAST 2, ATMOST 1 and EXACTLY 2 of the first four, MAJORITY and MINORITY of all
+/// five, ONES and ZEROS, each queried by its op's name in lower case.
+fuzzybits::runtime::ReconstructedPdag counting_model() {
+    pcfb::builder builder;
+    std::vector<std::uint32_t> events;
+    for (std::uint32_t i = 0; i < 5; ++i) {
+        const auto event = builder.add_sample(0.1 * (i + 1), "x" + std::to_string(i), 10 + i);
+        REQUIRE(event);
+        events.push_back(*event);
+    }
+    const std::span<const std::uint32_t> four(events.data(), 4);
+    const auto query = [&builder](const pcfb::OpCode opcode, const std::span<const std::uint32_t> inputs, const std::optional<std::uint32_t> k,
+                                  const char *name) {
+        const auto op = builder.add_op(opcode, inputs, {}, k);
+        REQUIRE(op);
+        REQUIRE(builder.add_query(*op, pcfb::QueryKind::PROBABILITY, name));
+    };
+    query(pcfb::OpCode::BITWISE_ATLEAST, four, 2, "atleast");
+    query(pcfb::OpCode::BITWISE_ATMOST, four, 1, "atmost");
+    query(pcfb::OpCode::BITWISE_EXACTLY, four, 2, "exactly");
+    query(pcfb::OpCode::BITWISE_MAJORITY, events, std::nullopt, "majority");
+    query(pcfb::OpCode::BITWISE_MINORITY, events, std::nullopt, "minority");
+    query(pcfb::OpCode::BITWISE_ONES, {}, std::nullopt, "ones");
+    query(pcfb::OpCode::BITWISE_ZEROS, {}, std::nullopt, "zeros");
     const auto bytes = builder.finish();
     REQUIRE(bytes);
     return fuzzybits::runtime::pdag_from_circuit(fuzzybits::runtime::load_pcfb(*bytes));
@@ -263,6 +306,9 @@ TEST_CASE("layer_manager tallies pass p at the counters of its stream from bitpa
             REQUIRE(f.counts.back() != expected.back());
         }
         stats::TallyNodeMap collected;
+        // No passes is refused before anything is submitted.
+        CHECK_THROWS_AS(manager.pass_wait_collect(collected, 0), std::invalid_argument);
+        REQUIRE(manager.passes() == 0);
         manager.pass_wait_collect(collected, kPasses, 0);
         const std::uint64_t trials = std::uint64_t{kPasses} * bitpacks * 64;
         REQUIRE(manager.passes() == kPasses);
@@ -271,6 +317,16 @@ TEST_CASE("layer_manager tallies pass p at the counters of its stream from bitpa
         INFO("faults that give this count: " << faults_giving(faults, kPasses, tally.num_one_bits));
         REQUIRE(tally.num_one_bits == expected.back());
         REQUIRE(tally.total_bits == trials);
+    }
+
+    SECTION("three passes submitted with a wait after every two, so that the last wait is after one") {
+        stats::TallyNodeMap collected;
+        manager.pass_wait_collect(collected, kPasses, 2);
+        REQUIRE(manager.passes() == kPasses);
+        const auto &tally = collected.at(query.node_index).tally_stats;
+        INFO("faults that give this count: " << faults_giving(faults, kPasses, tally.num_one_bits));
+        REQUIRE(tally.num_one_bits == expected.back());
+        REQUIRE(tally.total_bits == std::uint64_t{kPasses} * bitpacks * 64);
     }
 }
 
@@ -314,6 +370,190 @@ TEST_CASE("basic events with a constant law are written when their slots are all
         for (const auto &[name, index] : tally_of_query) {
             INFO("query " << name);
             CHECK(collected.at(index).tally_stats.total_bits == trials);
+        }
+    }
+}
+
+TEST_CASE("the execution plan describes counting gates as the at-least gates that compute them", "[mc][stream][plan]") {
+    namespace descriptor = fuzzybits::mc::executor::descriptor;
+    auto model = counting_model();
+    REQUIRE(model.graph);
+    stats::TallyNodeMap tallies;
+    std::unordered_map<std::string, std::int32_t> node_of;
+    for (const auto &query : model.queries) {
+        REQUIRE(query.node);
+        tallies.insert_or_assign(query.node_index, stats::TallyNode{.status = stats::not_tracked, .tally_stats = {}, .node = query.node});
+        node_of[query.name] = query.node_index;
+    }
+    REQUIRE(node_of.size() == 7);
+    const manager_type manager(model.graph.get(), 0, tallies, kRequestedTrialsPerPass, kStream);
+    const auto plan = manager.describe_execution_plan();
+    REQUIRE(plan.node_count == plan.nodes.size());
+
+    // Each node once. The PDAG has at-least gates only, and a complement is an input's negation: no node is a NOT gate.
+    std::unordered_map<std::int32_t, const descriptor::node *> described;
+    for (const auto &node : plan.nodes) {
+        INFO("node " << node.index << " " << node.connective);
+        CHECK(described.emplace(node.index, &node).second);
+        CHECK(node.connective != "not");
+        CHECK(node.connective != "unknown");
+    }
+    const auto node = [&](const std::string &query) -> const descriptor::node & {
+        const auto at = described.find(node_of.at(query));
+        REQUIRE(at != described.end());
+        return *at->second;
+    };
+
+    // ATLEAST 2 of 4 and MAJORITY of 5 (at least 3) are at-least gates over their inputs, ATMOST 1 of 4 and MINORITY of
+    // 5 (at most 2) at least 3 of their inputs' complements.
+    struct counting {
+        const char *query;
+        std::size_t at_least;
+        std::size_t positive;
+        std::size_t negated;
+    };
+    for (const counting &c : std::array<counting, 4>{{{"atleast", 2, 4, 0}, {"atmost", 3, 0, 4}, {"majority", 3, 5, 0}, {"minority", 3, 0, 5}}}) {
+        INFO("query " << c.query);
+        const auto &n = node(c.query);
+        CHECK(n.kind == "gate");
+        CHECK(n.connective == "atleast");
+        CHECK(n.atleast_min == c.at_least);
+        CHECK(n.positive_input_count == c.positive);
+        CHECK(n.negated_input_count == c.negated);
+        CHECK(n.fan_in == c.positive + c.negated);
+    }
+    // EXACTLY 2 of 4 is the AND of two at-least gates of a layer before it: at least 2 of the inputs (as the ATLEAST
+    // query also is) and at least 2 of their complements.
+    const auto &exactly = node("exactly");
+    CHECK(exactly.connective == "and");
+    CHECK(exactly.atleast_min == 0);
+    CHECK((exactly.fan_in == 2 && exactly.positive_input_count == 2));
+    std::size_t over_inputs = 0;
+    std::size_t over_complements = 0;
+    for (const auto &n : plan.nodes) {
+        if (n.connective == "atleast" && n.atleast_min == 2 && n.fan_in == 4) {
+            CHECK(n.layer < exactly.layer);
+            over_inputs += n.positive_input_count == 4 ? 1 : 0;
+            over_complements += n.negated_input_count == 4 ? 1 : 0;
+        }
+    }
+    CHECK(over_inputs == 2);
+    CHECK(over_complements == 1);
+
+    // ONES and ZEROS are written once, and no partition computes them (below). Which partition they name is #308.
+    CHECK(node("ones").connective == "ones");
+    CHECK(node("zeros").connective == "zeros");
+
+    // Every other node is computed by exactly one partition, the one it names, of its layer and of its connective. A
+    // partition reads only partitions of earlier layers, and the edges are its dependencies.
+    std::unordered_map<std::int32_t, std::size_t> computed_by;
+    std::vector<std::int32_t> tallied;
+    std::vector<std::pair<std::size_t, std::size_t>> from_dependencies;
+    for (std::size_t id = 0; id < plan.partitions.size(); ++id) {
+        const auto &partition = plan.partitions[id];
+        INFO("partition " << id << " " << partition.operation);
+        CHECK(partition.id == id);
+        for (const std::size_t dependency : partition.dependencies) {
+            REQUIRE(dependency < id);
+            CHECK(plan.partitions[dependency].layer < partition.layer);
+            from_dependencies.emplace_back(dependency, id);
+        }
+        if (partition.kind == descriptor::partition_kind::tally) {
+            tallied.insert(tallied.end(), partition.nodes.begin(), partition.nodes.end());
+            continue;
+        }
+        for (const std::int32_t index : partition.nodes) {
+            CHECK(computed_by.emplace(index, id).second);
+            REQUIRE(described.contains(index));
+            const auto &n = *described.at(index);
+            CHECK(n.partition == id);
+            CHECK(n.layer == partition.layer);
+            CHECK(n.connective == partition.operation);
+        }
+    }
+    for (const auto &n : plan.nodes) {
+        INFO("node " << n.index << " " << n.connective);
+        CHECK(computed_by.contains(n.index) == (n.connective != "ones" && n.connective != "zeros"));
+    }
+    std::vector<std::pair<std::size_t, std::size_t>> edges;
+    for (const descriptor::edge &edge : plan.dependency_edges) {
+        edges.emplace_back(edge.source, edge.target);
+    }
+    CHECK(edges == from_dependencies);
+    // The tallies count exactly the queried nodes.
+    std::vector<std::int32_t> queried;
+    for (const auto &[name, index] : node_of) {
+        queried.push_back(index);
+    }
+    std::ranges::sort(tallied);
+    std::ranges::sort(queried);
+    CHECK(tallied == queried);
+}
+
+// Known bugs of the execution plan (#308). They run as their own ctest entry, mc.layer_manager_stream.bugs, which
+// passes while they fail and fails once they all pass.
+
+TEST_CASE("a node of the execution plan is in the partition it names", "[mc][stream][plan][bug][issue-308]") {
+    // A node that no partition computes, a constant gate (counting_model) or an event of constant law (mixed_law_model),
+    // reports partition 0, the first partition, which does not hold it. A value that names no partition would do.
+    for (const bool counting : {false, true}) {
+        INFO((counting ? "counting_model" : "mixed_law_model"));
+        auto model = counting ? counting_model() : mixed_law_model();
+        stats::TallyNodeMap tallies;
+        for (const auto &query : model.queries) {
+            tallies.insert_or_assign(query.node_index, stats::TallyNode{.status = stats::not_tracked, .tally_stats = {}, .node = query.node});
+        }
+        const manager_type manager(model.graph.get(), 0, tallies, kRequestedTrialsPerPass, kStream);
+        const auto plan = manager.describe_execution_plan();
+        for (const auto &node : plan.nodes) {
+            INFO("node " << node.index << " " << node.connective << ", partition " << node.partition);
+            if (node.partition < plan.partitions.size()) {
+                CHECK(std::ranges::find(plan.partitions[node.partition].nodes, node.index) != plan.partitions[node.partition].nodes.end());
+            }
+        }
+    }
+}
+
+TEST_CASE("the execution plan names an event of constant law by the op code that writes it", "[mc][stream][plan][bug][issue-308]") {
+    // The builder takes events of p = 0 and p = 1 as op codes zeros and ones (builder/layer.h) and writes their
+    // bitpacks once; no kernel samples them, yet the plan reports `sample`.
+    auto model = mixed_law_model();
+    stats::TallyNodeMap tallies;
+    for (const auto &query : model.queries) {
+        tallies.insert_or_assign(query.node_index, stats::TallyNode{.status = stats::not_tracked, .tally_stats = {}, .node = query.node});
+    }
+    const manager_type manager(model.graph.get(), 0, tallies, kRequestedTrialsPerPass, kStream);
+    const auto plan = manager.describe_execution_plan();
+    std::unordered_map<std::int32_t, std::string> connective;
+    for (const auto &node : plan.nodes) {
+        connective[node.index] = node.connective;
+    }
+    CHECK(connective.at(static_cast<std::int32_t>(kEventId)) == "sample");
+    CHECK(connective.at(static_cast<std::int32_t>(kNeverId)) == "zeros");
+    CHECK(connective.at(static_cast<std::int32_t>(kAlwaysId)) == "ones");
+}
+
+TEST_CASE("the execution plan's partitions have the kind the kernel DAG gives their nodes", "[mc][stream][plan][bug][issue-308]") {
+    // The kernel DAG, the plan's coarse view, calls sampled events `basic_event`, as the plan's partitions did before
+    // #282 and as the server's web UI still expects; the plan now calls their partitions `sampler`.
+    auto model = mixed_law_model();
+    stats::TallyNodeMap tallies;
+    for (const auto &query : model.queries) {
+        tallies.insert_or_assign(query.node_index, stats::TallyNode{.status = stats::not_tracked, .tally_stats = {}, .node = query.node});
+    }
+    const manager_type manager(model.graph.get(), 0, tallies, kRequestedTrialsPerPass, kStream);
+    const auto plan = manager.describe_execution_plan();
+    std::unordered_map<std::int32_t, std::string> group_kind;
+    for (const auto &node : manager.describe_kernel_dag().nodes) {
+        group_kind[node.index] = node.kind;
+    }
+    for (const auto &partition : plan.partitions) {
+        if (partition.kind == fuzzybits::mc::executor::descriptor::partition_kind::tally) {
+            continue;
+        }
+        for (const std::int32_t index : partition.nodes) {
+            INFO("partition " << partition.id << " (" << partition.operation << "), node " << index);
+            CHECK(fuzzybits::mc::executor::descriptor::name_of(partition.kind) == group_kind.at(index));
         }
     }
 }
