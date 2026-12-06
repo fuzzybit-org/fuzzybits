@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.10.0
 #
-# CUDA-only AdaptiveCpp SMCP (clang CUDA) build of mcSCRAM.
+# CUDA-only AdaptiveCpp SMCP (clang CUDA) build of fuzzybits.
 # Ahead-of-time SASS + optional embedded PTX, selectable per architecture.
 #
 # AdaptiveCpp CUDA SMCP (v25.10 / develop) does NOT expose --cuda-include-ptx.

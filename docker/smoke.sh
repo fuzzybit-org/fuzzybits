@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke-test mcSCRAM Monte Carlo estimates against Aralia BDD references.
+# Smoke-test fuzzybits Monte Carlo estimates against Aralia BDD references.
 #
 # Usage (inside a runtime/profiler image):
 #   mcscram-smoke
