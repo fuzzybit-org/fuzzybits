@@ -106,13 +106,23 @@ jobs:
             ccache-linux-gpu-${{ matrix.target }}-${{ env.TOOLCHAIN_SHA }}-clang${{ env.CLANG_VERSION }}-
             ccache-linux-gpu-${{ matrix.target }}-${{ env.TOOLCHAIN_SHA }}-
       - name: GPU mapping probe
+        env:
+          GPU_NAME: ${{ matrix.gpu_name }}
         run: |
+          set -euo pipefail
           echo "runner=${RUNNER_NAME:-} docker_gpus=${DOCKER_GPUS}"
           echo "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES-UNSET}"
           echo "NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES-UNSET}"
           nvidia-smi -L || true
           docker run --rm --gpus "${DOCKER_GPUS}" --entrypoint bash \
             nvidia/cuda:12.8.1-base-ubuntu24.04 -lc 'nvidia-smi -L'
+          # docker_gpus names nvidia-smi indices, which move when the host's GPUs change (docs/ci-toolchain.md#gpu-hosts).
+          selected="$(docker run --rm --gpus "${DOCKER_GPUS}" --entrypoint nvidia-smi \
+            nvidia/cuda:12.8.1-base-ubuntu24.04 --query-gpu=name --format=csv,noheader | sort -u)"
+          if [[ "${selected}" != "${GPU_NAME}" ]]; then
+            echo "::error title=GPU mapping::--gpus ${DOCKER_GPUS} selects '${selected}', not '${GPU_NAME}': update docs/ci-toolchain.md#gpu-hosts and the files it names"
+            exit 1
+          fi
       - name: generic (SSCP) product + ctest -L mc + smoke + spine
         run: scripts/ci/gpu-test.sh generic
       - name: ${{ matrix.cuda_preset }} (SMCP) product + ctest -L mc + smoke + spine

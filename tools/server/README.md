@@ -266,9 +266,9 @@ docker run --rm -p 8000:8000 \
   -v fuzzybits-cache:/home/coder/.cache/fuzzybits \
   "$IMG"
 
-# GPU (NVIDIA device N). Use the cuda12.8-sm70 tag on Volta (sm_70);
-# generic SSCP covers other NVIDIA GPUs.
-docker run --rm --gpus device=0 -p 8000:8000 \
+# GPU (NVIDIA): device=N is the GPU's nvidia-smi index. Use the cuda12.8-sm70
+# tag on Volta (sm_70); generic SSCP covers other NVIDIA GPUs.
+docker run --rm --gpus device=N -p 8000:8000 \
   -e FUZZYBITS_BACKEND=cuda \
   -v "$PWD/input/Aralia:/data/Aralia:ro" \
   -v fuzzybits-cache:/home/coder/.cache/fuzzybits \
@@ -285,8 +285,8 @@ docker run --rm $(scripts/ci/amd-docker-args.sh) -p 8000:8000 \
   "$IMG"
 ```
 
-xerxes mapping: `--gpus device=0` is the Tesla V100S, `device=1` is the RTX 3070.
-bubs (mbp-1): Radeon Pro 5500M 8 GB, `gfx1012`. CI smokes the server on CPU only.
+Which index is which GPU on the CI hosts: [GPU hosts](../../docs/ci-toolchain.md#gpu-hosts). CI smokes the server on
+CPU only.
 
 ```bash
 curl -sS http://127.0.0.1:8000/api/v1/healthz

@@ -143,12 +143,16 @@ script exits non-zero if `|z| > 4` versus the Aralia BDD reference.
 | `das9201` | `1.34237e-2` |
 | `das9701` (optional) | `0.07447` |
 
+The commands below take the GPU from `GPUS`, a `--gpus` value that selects
+a V100S ([GPU hosts](ci-toolchain.md#gpu-hosts) lists the CI hosts' ones).
+
 ```bash
-docker run --rm --gpus device=0 --entrypoint bash mcscram:cuda12.8-sm70 \
+GPUS=device=N   # a V100S's nvidia-smi index
+docker run --rm --gpus "$GPUS" --entrypoint bash mcscram:cuda12.8-sm70 \
   -lc 'timeout 60 /usr/local/bin/mcscram-smoke'
 
 # equivalent, one model
-docker run --rm --gpus device=0 --entrypoint bash IMG \
+docker run --rm --gpus "$GPUS" --entrypoint bash IMG \
   -c 'timeout 60 scram-cli --monte-carlo --probability --pdag -c 2 --no-kn -N 1e8 -P wald /app/input/das9201.xml'
 ```
 
@@ -161,10 +165,11 @@ returned exactly 0 on several models).
 
 Host driver on the validation machines is **580** (CUDA 13.0). Profiling
 needs root, `--cap-add SYS_ADMIN`, and an empty `LD_LIBRARY_PATH` so the
-CUDA 12.8 compat `libcuda` does not shadow the host driver:
+CUDA 12.8 compat `libcuda` does not shadow the host driver (`GPUS` as in
+[Smoke tests](#smoke-tests)):
 
 ```bash
-docker run --rm --gpus device=0 --user root --cap-add SYS_ADMIN \
+docker run --rm --gpus "$GPUS" --user root --cap-add SYS_ADMIN \
   -e LD_LIBRARY_PATH= \
   --entrypoint bash mcscram:cuda12.8-sm70-prof -lc \
   'nsys profile -t cuda --force-overwrite=true -o /tmp/rep --stats=true \

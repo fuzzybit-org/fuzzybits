@@ -256,13 +256,16 @@ with the same recipe and timed alternately on the same host** (lesson from
 | job | runner | what | merge? |
 |---|---|---|---|
 | `bench-accuracy` | `fuzzybits-ci` | head image, every `accuracy` model | blocks on \|z\| > 4 (and harness `block`/`error`) |
-| `bench-perf-rtx3070` | `public-ci` RTX 3070 (`sm_86,rtx_3070`, NVML GPU 1) | screen: A/B vs develop runtime image, `sample_s`, 6 rounds × 1.5 s, `--attempts 2` | **report-only**; a model flagged in both attempts requires `bench-perf-isolated` |
+| `bench-perf-rtx3070` | `public-ci` RTX 3070 (`sm_86,rtx_3070`) | screen: A/B vs develop runtime image, `sample_s`, 6 rounds × 1.5 s, `--attempts 2` | **report-only**; a model flagged in both attempts requires `bench-perf-isolated` |
 | `bench-perf-isolated` | same runner, environment `gpu-isolated` | A/B, `sample_s`, 12 rounds × 1.0 s, exclusive (`rtx3070-isolated`) | runs only after a double flag and a manual approval; blocks when `ci_lo > 1.03` |
-| `bench-perf-v100s` | `public-ci` V100S (`sm_70,v100s`, NVML GPU 0) | A/B, `sample_s`, 6 rounds × 1.5 s | **report-only**; shares the GPU with the live and dev fuzzybits-server |
-| `bench-perf-rtx5060ti` | `public-ci` RTX 5060 Ti (`sm_120,rtx_5060ti_8gb`, NVML GPU 0 on shelly) | same as V100S | **report-only**; ~0.5 GiB free beside VLLM |
+| `bench-perf-v100s` | `public-ci` V100S (`sm_70,v100s`) | A/B, `sample_s`, 6 rounds × 1.5 s | **report-only**; shared GPU |
+| `bench-perf-rtx5060ti` | `public-ci` RTX 5060 Ti (`sm_120,rtx_5060ti_8gb`) | same as V100S | **report-only**; shared GPU with little free memory |
 | `bench-perf-gfx1012` | `public-ci` `amd-gpu` (mbp-1 on bubs) | A/B on the Radeon Pro 5500M via HIP, `sample_s`, 6 rounds × 1.5 s; skipped while either image predates the HIP backend | **report-only**, `continue-on-error` |
 | `bench-perf-cpu` | `fuzzybits-bench` (gateway) | A/B, `cpu_sample_s` | **report-only** (#124) |
 | `bench-summary` | hosted | sticky PR comment + overall verdict | the one required check |
+
+Which device each GPU job uses, its lock and what else runs on it:
+[GPU hosts](ci-toolchain.md#gpu-hosts).
 
 Repository variables `SKIP_SM70`, `SKIP_SM86`, `SKIP_SM120` and `SKIP_GFX1012`
 set to `true` skip the V100S, RTX 3070, RTX 5060 Ti and gfx1012 jobs (see
@@ -277,8 +280,9 @@ Container start-up, sizing and warm-up runs come on top.
 
 **When the screen flags twice.** The PR comment says so, and
 `bench-perf-isolated` waits for approval in the `gpu-isolated` environment.
-Clear the RTX 3070 first (stop parakeet, the old server and any other GPU
-process on GPU 1), then approve. The isolated target refuses to start while
+Clear the RTX 3070 first (stop every other process on it;
+[GPU hosts](ci-toolchain.md#gpu-hosts) lists what runs there), then approve.
+The isolated target refuses to start while
 any other compute process is on the device (`inconclusive`, so the check
 fails), and marks a model `inconclusive` if one appears during its rounds.
 Rerun the job after clearing the GPU. `bench-summary` waits for the isolated
@@ -294,20 +298,19 @@ when that tag exists, else `nightly-generic`, pinned by registry digest. Head
 is rebuilt with `docker/runtime.Dockerfile --target runtime` only when product
 paths change (`src/`, `python/`, `cmake/`, `docker/`, …); otherwise head is
 the same digest as base (true A/A). Jobs use `--docker-context default` and
-`flock` `/tmp/gpu-lock-xerxes-{0,1}` and `/tmp/gpu-lock-shelly-0` locally; the
-kernel drops the lock when the holder exits, so a cancelled job cannot leave
-it held. The old `mkdir` lock stayed behind when a job was cancelled, and it
-failed outright while a hand-run `flock` had left a plain file at the path;
-that file made `bench-perf-v100s` fail with `inconclusive`. A leftover
-directory from the old scheme still works as a `flock` target. To hold a GPU
-by hand, run `flock /tmp/gpu-lock-xerxes-1 <command>`. Indices
-are **nvidia-smi / NVML / docker `--gpus device=N`**, matching the harness
-table — on xerxes, GPU 0 = Tesla V100S (PCI 42:00.0, lock-0), GPU 1 = RTX 3070
-(PCI 43:00.0, lock-1); on shelly, GPU 0 = RTX 5060 Ti (lock-0). Do not derive
-them from CUDA's default FASTEST_FIRST ordering (the reverse on xerxes).
+`flock` their GPU's lock file locally; the kernel drops the lock when the
+holder exits, so a cancelled job cannot leave it held. The old `mkdir` lock
+stayed behind when a job was cancelled, and it failed outright while a
+hand-run `flock` had left a plain file at the path; that file made `bench-perf-v100s` fail with `inconclusive`. A leftover
+directory from the old scheme still works as a `flock` target. Each target's
+device index and lock, and how to hold a GPU by hand:
+[GPU hosts](ci-toolchain.md#gpu-hosts).
+Indices move when a host's GPUs change, so the harness refuses a target whose
+index selects another GPU than its `device` (`guards.require_device`,
+`inconclusive`).
 V100S / RTX 3070 / RTX 5060 Ti jobs also take GitHub `concurrency` groups
 `gpu-xerxes-v100s` / `gpu-xerxes-3070` / `gpu-shelly-5060ti`
-(`cancel-in-progress: false`) so they queue behind `images.yml` smoke; the
+(`cancel-in-progress: false`), which `bench-history.yml` shares; the
 isolated job shares `gpu-xerxes-3070`. `v100s`, `rtx3070` and `rtx5060ti` are
 `shared_device: true` in the harness target table: the idle guard records
 foreign GPU processes (name, MiB, utilisation) and never refuses because of
@@ -315,18 +318,18 @@ them. The lock still keeps our benches from overlapping each other.
 Shared-device results are flagged in the PR comment (`shared GPU, foreign
 load: …`). `rtx3070-isolated` is the only exclusive GPU target.
 
-`rtx5060ti` (shelly-1, NVML GPU 0, lock `/tmp/gpu-lock-shelly-0`, concurrency
-`gpu-shelly-5060ti`) is **report-only** and `shared_device`. VLLM and an owner
-Python service occupy ~7 GiB of 8 GiB; CUDA OOM is recorded as `error` (not a
-hang). There is no Nsight Systems on shelly, so A/B uses fzb `sample_s` / wall
-instead of `gpu_total_ms` from nsys. If generic SSCP JIT cannot target sm_120,
-the harness records `unsupported` and does not block. Leave
+`rtx5060ti` (shelly-1, concurrency `gpu-shelly-5060ti`) is **report-only** and
+`shared_device`. Other services hold most of its 8 GiB
+([GPU hosts](ci-toolchain.md#gpu-hosts)); CUDA OOM is recorded as `error`
+(not a hang). There is no Nsight Systems on shelly, so A/B uses fzb
+`sample_s` / wall instead of `gpu_total_ms` from nsys. If generic SSCP JIT
+cannot target sm_120, the harness records `unsupported` and does not block. Leave
 `bench-perf-rtx5060ti` optional.
 
-`gfx1012` (bubs / mbp-1, lock `/tmp/gpu-lock-bubs-amd-0`) is **report-only**
-and `shared_device`, and the only HIP target. The host desktop keeps ~4 GiB of
-the 8 GiB VRAM and the `fuzzybits-ci` runners share bubs' CPU, which feeds
-the host side of each pass. Occupancy comes from sysfs, not NVML: KFD lists
+`gfx1012` (bubs / mbp-1) is **report-only** and `shared_device`, and the only
+HIP target. The GPU is shared ([GPU hosts](ci-toolchain.md#gpu-hosts)) and the
+`fuzzybits-ci` runners share bubs' CPU, which feeds the host side of each
+pass. Occupancy comes from sysfs, not NVML: KFD lists
 every process holding `/dev/kfd` under `/sys/class/kfd/kfd/proc/<pid>` (with
 per-GPU `vram_*` bytes) and amdgpu exposes `gpu_busy_percent` /
 `mem_info_vram_*` on the render node. Desktop compositing does not open KFD,
@@ -419,15 +422,16 @@ accuracy pass. In A/B, **head timeout / base ok is a regression
 
 | target | host (docker context) | device | time? |
 |---|---|---|---|
-| `v100s` | xerxes `--gpus device=0` (NVML GPU 0, PCI 42:00.0) | Tesla V100S | yes; shared with live/dev fuzzybits-server + **report-only**; take `/tmp/gpu-lock-xerxes-0` |
-| `rtx3070` | xerxes `--gpus device=1` (NVML GPU 1, PCI 43:00.0) | RTX 3070 | yes; shared (`shared_device`) + **report-only** screen; take `/tmp/gpu-lock-xerxes-1` |
-| `rtx3070-isolated` | same device as `rtx3070` | RTX 3070 | yes; **exclusive**, blocking; take `/tmp/gpu-lock-xerxes-1` |
-| `rtx5060ti` | shelly `--gpus device=0` (NVML GPU 0, sm_120) | RTX 5060 Ti 8 GB | yes; shared + **report-only**; take `/tmp/gpu-lock-shelly-0` |
-| `gfx1012` | bubs (`bubs-mbp`), no `--gpus`: `scripts/ci/amd-docker-args.sh` → `/dev/kfd` + render node + render gid; backend `hip` | Radeon Pro 5500M 8 GB (Navi 14, RDNA1) | yes; shared + **report-only**; take `/tmp/gpu-lock-bubs-amd-0` |
+| `v100s` | xerxes | Tesla V100S | yes; shared + **report-only** |
+| `rtx3070` | xerxes | RTX 3070 | yes; shared + **report-only** screen |
+| `rtx3070-isolated` | same device as `rtx3070` | RTX 3070 | yes; **exclusive**, blocking |
+| `rtx5060ti` | shelly | RTX 5060 Ti 8 GB | yes; shared + **report-only** |
+| `gfx1012` | bubs (`bubs-mbp`), no `--gpus`: `scripts/ci/amd-docker-args.sh` → `/dev/kfd` + render node + render gid; backend `hip` | Radeon Pro 5500M 8 GB (Navi 14, RDNA1) | yes; shared + **report-only** |
 | `cpu` | gateway | i7-9700, 8 cores | yes |
 | — | xerxes CPU | noisy (Tdarr/Plex) | **no** |
 | — | shelly CPU, bubs | CI (`fuzzybits-ci`) | **no** CPU timing |
 
+Each GPU target's device index, lock and co-tenants: [GPU hosts](ci-toolchain.md#gpu-hosts).
 GPU jobs take the lock. The exclusive target (`rtx3070-isolated`) waits for
 idle compute apps and fails `inconclusive` if the device stays busy. Shared
 targets (`v100s`, `rtx3070`, `rtx5060ti`, `gfx1012`) record foreign processes
@@ -823,9 +827,8 @@ python3 -m benchmarks.history publish --results /tmp/merged.json --dest /path/to
 Older entries are never rewritten; a rerun adds a timestamped file
 (`…Z-2.json`). The workflow uses per-GPU concurrency groups
 `gpu-xerxes-v100s` / `gpu-xerxes-3070` / `gpu-shelly-5060ti` (same as
-runtime-image smoke) plus the harness locks `/tmp/gpu-lock-xerxes-0` (V100S,
-`device=0`), `/tmp/gpu-lock-xerxes-1` (RTX 3070, `device=1`), and
-`/tmp/gpu-lock-shelly-0` (RTX 5060 Ti, `device=0`).
+the PR gate's bench jobs) plus each target's harness lock
+([GPU hosts](ci-toolchain.md#gpu-hosts)).
 
 Until GitHub Pages is enabled (**Settings → Pages → Build and deployment →
 Source = GitHub Actions**), keep the JSON on `bench-results` and point the

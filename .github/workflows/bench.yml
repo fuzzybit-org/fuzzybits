@@ -6,16 +6,16 @@
 #
 # Blocking: accuracy (CPU) and, only when the RTX 3070 screen flags a model
 # twice, bench-perf-isolated (manual approval in the gpu-isolated environment,
-# after the owner clears the RTX 3070). Report-only: CPU (#124), V100S (shared
-# with live/dev fuzzybits-server), RTX 5060 Ti, AMD gfx1012 (HIP on bubs), and
-# the RTX 3070 screen itself. Repository variables SKIP_SM70 / SKIP_SM86 /
-# SKIP_SM120 / SKIP_GFX1012 = true skip the matching GPU job (see
-# .github/hardware.json); bench-summary reports it as disabled, never failed.
+# after the owner clears the RTX 3070). Report-only: CPU (#124), V100S,
+# RTX 5060 Ti, AMD gfx1012 (HIP on bubs), and the RTX 3070 screen itself.
+# Repository variables SKIP_SM70 / SKIP_SM86 / SKIP_SM120 / SKIP_GFX1012 =
+# true skip the matching GPU job (see .github/hardware.json); bench-summary
+# reports it as disabled, never failed.
 # GPU A/B times in-process fuzzybits.run on runs sized to SECONDS_PER_RUN,
 # capped at BUDGET_S of timed sampling per attempt.
-# xerxes GPU indices are NVML/nvidia-smi (GPU 0 = V100S, GPU 1 = RTX 3070),
-# never CUDA FASTEST_FIRST. Jobs flock /tmp/gpu-lock-xerxes-{0,1},
-# /tmp/gpu-lock-shelly-0 and /tmp/gpu-lock-bubs-amd-0.
+# Each GPU job's device, lock and co-tenants: docs/ci-toolchain.md#gpu-hosts.
+# The harness takes the target's lock and refuses a device index that selects
+# another GPU (benchmarks/harness/cli.py TARGETS, guards.require_device).
 #
 # runs-on expressions must stay byte-identical to
 # scripts/ci/check-self-hosted-reachability.py APPROVED_PR_RUNS_ON_*.
@@ -403,9 +403,6 @@ jobs:
           path: artifacts/
           if-no-files-found: warn
 
-  # NVML / nvidia-smi / docker `--gpus device=N` on xerxes (not CUDA FASTEST_FIRST):
-  # GPU 0 = Tesla V100S (PCI 42:00.0, lock-0, group gpu-xerxes-v100s, shared with live/dev);
-  # GPU 1 = RTX 3070 (PCI 43:00.0, lock-1, group gpu-xerxes-3070, shared_device).
   # Screen: report-only, repeats flagged models once; two flags -> bench-perf-isolated.
   bench-perf-rtx3070:
     name: bench-perf-rtx3070
@@ -547,8 +544,7 @@ jobs:
           path: artifacts/
           if-no-files-found: warn
 
-  # shelly NVML GPU 0 = RTX 5060 Ti (PCI device=0, lock /tmp/gpu-lock-shelly-0,
-  # group gpu-shelly-5060ti). Heavily shared (VLLM); report-only, never blocks.
+  # RTX 5060 Ti on shelly, heavily shared; report-only, never blocks.
   bench-perf-rtx5060ti:
     name: bench-perf-rtx5060ti
     needs: [bench-filter, bench-images]
@@ -609,9 +605,9 @@ jobs:
           if-no-files-found: warn
 
   # bubs (mbp-1) Radeon Pro 5500M 8 GB (Navi 14, gfx1012) via the HIP backend
-  # + SSCP JIT in the generic image (lock /tmp/gpu-lock-bubs-amd-0). The host
-  # desktop holds VRAM and fuzzybits-ci runners share the CPU; report-only and
-  # optional. No concurrency group: mbp-1 is the only amd-gpu runner, and the
+  # + SSCP JIT in the generic image. The GPU is shared and the fuzzybits-ci
+  # runners share the CPU; report-only and optional. No concurrency group:
+  # mbp-1 is the only amd-gpu runner, and the
   # harness flock covers manual runs. A queued job waits up to 24 h for an
   # offline runner (timeout-minutes excludes queue time) and holds
   # bench-summary; set repository variable SKIP_GFX1012=true while mbp-1 is

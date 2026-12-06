@@ -29,6 +29,7 @@ from .guards import (
     device_occupancy,
     format_foreign_load,
     release_lock,
+    require_device,
     snapshot_load,
     wait_for_idle,
 )
@@ -64,12 +65,11 @@ from .verdict import (
     gpu_total_verdict,
 )
 
-# Device indices are nvidia-smi / NVML / docker `--gpus device=N` ordinals,
-# matching images.yml and gpu.yml. Do not derive them from CUDA's default
-# FASTEST_FIRST ordering, which is the reverse on xerxes:
-#   GPU 0 = Tesla V100S (PCI 42:00.0), lock /tmp/gpu-lock-xerxes-0
-#   GPU 1 = RTX 3070   (PCI 43:00.0), lock /tmp/gpu-lock-xerxes-1
-# shelly: GPU 0 = RTX 5060 Ti (sm_120), lock /tmp/gpu-lock-shelly-0
+# `gpus` is a docker `--gpus` value over the host's nvidia-smi indices, `device`
+# the nvidia-smi name of the GPU it must select (guards.require_device), and
+# `lock_path` the lock that guards it. Which GPU each index selects, which lock
+# guards it and what else uses it: docs/ci-toolchain.md#gpu-hosts, whose table
+# tests/python/test_hw_targets.py keeps equal to these and the CI registry.
 TARGETS: dict[str, dict[str, Any]] = {
     "cpu": {
         "docker_context": "gateway",
@@ -89,51 +89,52 @@ TARGETS: dict[str, dict[str, Any]] = {
     },
     "v100s": {
         "docker_context": "xerxes",
-        "gpus": "device=0",
+        "gpus": "device=1",
         "backend": "cuda",
         "profiler": "nvprof",
         "profiler_bin": "/opt/cuda/cuda/bin/nvprof",
         "profiler_volume": "pr91-nvprof:/opt/cuda:ro",
         "lock_host": "xerxes",
-        "lock_path": "/tmp/gpu-lock-xerxes-0",
+        "lock_path": "/tmp/gpu-lock-xerxes-1",
         "device": "Tesla V100S-PCIE-32GB",
         "runner": "fzb-xerxes-5",
         "models_dir": "/tmp/fuzzybits-bench/input",
         "work_dir": "/tmp/fuzzybits-bench/work",
         "jit_volume": "fuzzybits-bench-jit-v100s",
-        # live.fuzzybit.org and dev.fuzzybit.org run on this GPU and keep a
-        # CUDA context open, so it is shared and report-only.
+        # Other services keep CUDA contexts on this GPU (GPU hosts table), so it
+        # is shared and report-only.
         "shared_device": True,
         "report_only": True,
     },
     "rtx3070": {
         "docker_context": "xerxes",
-        "gpus": "device=1",
+        "gpus": "device=0",
         "backend": "cuda",
         "profiler": "nsys",
         "profiler_bin": "/opt/pr91/nvidia/nsight-systems/2025.3.2/bin/nsys",
         "profiler_volume": "pr91-data:/opt/pr91:ro",
         "lock_host": "xerxes",
-        "lock_path": "/tmp/gpu-lock-xerxes-1",
+        "lock_path": "/tmp/gpu-lock-xerxes-0",
         "device": "NVIDIA GeForce RTX 3070",
         "runner": "fzb-xerxes-3",
         "models_dir": "/tmp/fuzzybits-bench/input",
         "work_dir": "/tmp/fuzzybits-bench/work",
         "jit_volume": "fuzzybits-bench-jit-rtx3070",
-        # Screening run: co-runs with owner services (parakeet, etc.). The idle
-        # guard records foreign load and never refuses; /tmp/gpu-lock-xerxes-1
-        # still serializes our jobs. A flagged screen asks for rtx3070-isolated.
+        # Screening run beside the services that share this GPU (GPU hosts
+        # table). The idle guard records foreign load and never refuses; the
+        # lock still serializes our jobs. A flagged screen asks for
+        # rtx3070-isolated.
         "shared_device": True,
         "report_only": True,
     },
     "rtx3070-isolated": {
         "docker_context": "xerxes",
-        "gpus": "device=1",
+        "gpus": "device=0",
         "backend": "cuda",
         "profiler": None,
         "profiler_bin": None,
         "lock_host": "xerxes",
-        "lock_path": "/tmp/gpu-lock-xerxes-1",
+        "lock_path": "/tmp/gpu-lock-xerxes-0",
         "device": "NVIDIA GeForce RTX 3070",
         "runner": "fzb-xerxes-3",
         "models_dir": "/tmp/fuzzybits-bench/input",
@@ -157,14 +158,14 @@ TARGETS: dict[str, dict[str, Any]] = {
         "models_dir": "/tmp/fuzzybits-bench/input",
         "work_dir": "/tmp/fuzzybits-bench/work",
         "jit_volume": "fuzzybits-bench-jit-rtx5060ti",
-        # Co-run with VLLM / owner python (~7 GiB resident, ~0.5 GiB free).
+        # Other services hold most of this GPU's memory (GPU hosts table).
         "shared_device": True,
         "report_only": True,
     },
     # bubs (mbp-1, public-ci / amd-gpu): Radeon Pro 5500M 8 GB (Navi 14,
     # gfx1012, RDNA1, 24 CUs) via the HIP backend + SSCP JIT. No --gpus:
     # scripts/ci/amd-docker-args.sh passes /dev/kfd and the GPU's render node.
-    # The host desktop keeps ~4 GiB of VRAM, and the fuzzybits-ci runners share
+    # The GPU is shared (GPU hosts table), and the fuzzybits-ci runners share
     # the CPU; report-only.
     "gfx1012": {
         "docker_context": "bubs-mbp",
@@ -589,6 +590,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                     shared_device=bool(target.get("shared_device")),
                     amd=amd,
                 )
+            if gpus and not amd:
+                require_device(load_before, target.get("device"))
         except GuardError as exc:
             payload = {
                 "schema_version": 1,
@@ -934,6 +937,8 @@ def _ab_once(args: argparse.Namespace, *, ids: list[str] | None) -> dict[str, An
                 shared_device=shared,
                 amd=amd,
             )
+            if gpus and not amd:
+                require_device(load_before, target.get("device"))
         except GuardError as exc:
             return {
                 "schema_version": 1,

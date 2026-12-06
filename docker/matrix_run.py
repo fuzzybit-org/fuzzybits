@@ -7,10 +7,15 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 N = "2e9"
 FLAGS = f"--monte-carlo --probability --pdag -c 2 --no-kn -P wald -N {N} --no-report -V 3"
-V100S_UUID = "GPU-b7a28dca-3e96-ebb9-8db5-e8902a70f33b"
+# docker --gpus values of the CI targets on xerxes, read from the hardware registry: nvidia-smi indices move when
+# the host's GPUs change (docs/ci-toolchain.md#gpu-hosts).
+_HARDWARE = json.loads((Path(__file__).resolve().parents[1] / ".github" / "hardware.json").read_text())
+V100S_GPUS = _HARDWARE["targets"]["sm70"]["docker_gpus"]
+RTX3070_GPUS = _HARDWARE["targets"]["sm86"]["docker_gpus"]
 
 
 def run(cmd, timeout=90):
@@ -22,6 +27,9 @@ def run(cmd, timeout=90):
 
 
 def v100s_busy():
+    index = V100S_GPUS.removeprefix("device=")
+    rc, uuid, _ = run(["ssh", "xerxes", f"nvidia-smi -i {index} --query-gpu=uuid --format=csv,noheader"], timeout=20)
+    uuid = uuid.strip() if rc == 0 else ""  # unknown: every compute app on the host counts as busy
     rc, out, _ = run(
         [
             "ssh",
@@ -30,7 +38,7 @@ def v100s_busy():
         ],
         timeout=20,
     )
-    return [ln.strip() for ln in out.splitlines() if ln.strip() and V100S_UUID in ln]
+    return [ln.strip() for ln in out.splitlines() if ln.strip() and uuid in ln]
 
 
 def wait_v100s(max_wait=90):
@@ -242,7 +250,7 @@ def main():
             cell(
                 f"v100s.sass.{name}",
                 "xerxes",
-                "device=0",
+                V100S_GPUS,
                 "mcscram:cuda12.8-sm70",
                 name,
                 path,
@@ -251,7 +259,7 @@ def main():
             cell(
                 f"v100s.sass.{name}.nsys",
                 "xerxes",
-                "device=0",
+                V100S_GPUS,
                 "mcscram:cuda12.8-sm70-prof",
                 name,
                 path,
@@ -261,7 +269,7 @@ def main():
         cell(
             "v100s.sass.chinese",
             "xerxes",
-            "device=0",
+            V100S_GPUS,
             "mcscram:cuda12.8-sm70",
             *chinese,
             wait_v100=True,
@@ -288,7 +296,7 @@ def main():
         cell(
             "v100s.ptx.das9201.cold",
             "xerxes",
-            "device=0",
+            V100S_GPUS,
             "mcscram:cuda12.8-sm70",
             "das9201",
             "/app/input/das9201.xml",
@@ -300,7 +308,7 @@ def main():
             cell(
                 f"v100s.ptx.{name}.warm",
                 "xerxes",
-                "device=0",
+                V100S_GPUS,
                 "mcscram:cuda12.8-sm70",
                 name,
                 path,
@@ -311,7 +319,7 @@ def main():
             cell(
                 f"v100s.ptx.{name}.nsys",
                 "xerxes",
-                "device=0",
+                V100S_GPUS,
                 "mcscram:cuda12.8-sm70-prof",
                 name,
                 path,
@@ -328,7 +336,7 @@ def main():
             cell(
                 f"v100s.oldgen.{name}",
                 "xerxes",
-                "device=0",
+                V100S_GPUS,
                 "mcscram-benchmarks-server:latest",
                 name,
                 path,
@@ -339,7 +347,7 @@ def main():
                 cell(
                     f"v100s.oldgen.{name}.nsys",
                     "xerxes",
-                    "device=0",
+                    V100S_GPUS,
                     "mcscram-benchmarks-server:latest",
                     name,
                     path,
@@ -355,7 +363,7 @@ def main():
             cell(
                 f"rtx3070.sass.{name}",
                 "xerxes",
-                "device=1",
+                RTX3070_GPUS,
                 "mcscram:cuda12.8-sm86",
                 name,
                 path,
@@ -363,7 +371,7 @@ def main():
             cell(
                 f"rtx3070.sass.{name}.nsys",
                 "xerxes",
-                "device=1",
+                RTX3070_GPUS,
                 "mcscram:cuda12.8-sm86-prof",
                 name,
                 path,
@@ -372,7 +380,7 @@ def main():
         cell(
             "rtx3070.sass.chinese",
             "xerxes",
-            "device=1",
+            RTX3070_GPUS,
             "mcscram:cuda12.8-sm86",
             *chinese,
         )
@@ -397,7 +405,7 @@ def main():
         cell(
             "rtx3070.ptx.das9201.cold",
             "xerxes",
-            "device=1",
+            RTX3070_GPUS,
             "mcscram:cuda12.8-sm86",
             "das9201",
             "/app/input/das9201.xml",
@@ -408,7 +416,7 @@ def main():
             cell(
                 f"rtx3070.ptx.{name}.warm",
                 "xerxes",
-                "device=1",
+                RTX3070_GPUS,
                 "mcscram:cuda12.8-sm86",
                 name,
                 path,
@@ -418,7 +426,7 @@ def main():
             cell(
                 f"rtx3070.ptx.{name}.nsys",
                 "xerxes",
-                "device=1",
+                RTX3070_GPUS,
                 "mcscram:cuda12.8-sm86-prof",
                 name,
                 path,
@@ -434,7 +442,7 @@ def main():
             cell(
                 f"rtx3070.oldgen.{name}",
                 "xerxes",
-                "device=1",
+                RTX3070_GPUS,
                 "mcscram-benchmarks-server:latest",
                 name,
                 path,
@@ -444,7 +452,7 @@ def main():
                 cell(
                     f"rtx3070.oldgen.{name}.nsys",
                     "xerxes",
-                    "device=1",
+                    RTX3070_GPUS,
                     "mcscram-benchmarks-server:latest",
                     name,
                     path,
