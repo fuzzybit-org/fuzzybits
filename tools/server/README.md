@@ -266,9 +266,9 @@ docker run --rm -p 8000:8000 \
   -v fuzzybits-cache:/home/coder/.cache/fuzzybits \
   "$IMG"
 
-# GPU (NVIDIA device N). Use the cuda12.8-sm70 tag on Volta (sm_70);
-# generic SSCP covers other NVIDIA GPUs.
-docker run --rm --gpus device=0 -p 8000:8000 \
+# GPU (NVIDIA device N; on xerxes, device=1 is a V100S). Use the cuda12.8-sm70
+# tag on Volta (sm_70); generic SSCP covers other NVIDIA GPUs.
+docker run --rm --gpus device=1 -p 8000:8000 \
   -e FUZZYBITS_BACKEND=cuda \
   -v "$PWD/input/Aralia:/data/Aralia:ro" \
   -v fuzzybits-cache:/home/coder/.cache/fuzzybits \
@@ -285,7 +285,8 @@ docker run --rm $(scripts/ci/amd-docker-args.sh) -p 8000:8000 \
   "$IMG"
 ```
 
-xerxes mapping: `--gpus device=0` is the Tesla V100S, `device=1` is the RTX 3070.
+xerxes mapping (`.github/hardware.json`): `--gpus device=0` is the RTX 3070, `device=1` and `device=2` are Tesla
+V100S.
 bubs (mbp-1): Radeon Pro 5500M 8 GB, `gfx1012`. CI smokes the server on CPU only.
 
 ```bash

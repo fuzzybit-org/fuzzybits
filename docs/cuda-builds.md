@@ -144,11 +144,12 @@ script exits non-zero if `|z| > 4` versus the Aralia BDD reference.
 | `das9701` (optional) | `0.07447` |
 
 ```bash
-docker run --rm --gpus device=0 --entrypoint bash mcscram:cuda12.8-sm70 \
+# --gpus device=1 is a V100S on xerxes (.github/hardware.json).
+docker run --rm --gpus device=1 --entrypoint bash mcscram:cuda12.8-sm70 \
   -lc 'timeout 60 /usr/local/bin/mcscram-smoke'
 
 # equivalent, one model
-docker run --rm --gpus device=0 --entrypoint bash IMG \
+docker run --rm --gpus device=1 --entrypoint bash IMG \
   -c 'timeout 60 scram-cli --monte-carlo --probability --pdag -c 2 --no-kn -N 1e8 -P wald /app/input/das9201.xml'
 ```
 
@@ -164,7 +165,7 @@ needs root, `--cap-add SYS_ADMIN`, and an empty `LD_LIBRARY_PATH` so the
 CUDA 12.8 compat `libcuda` does not shadow the host driver:
 
 ```bash
-docker run --rm --gpus device=0 --user root --cap-add SYS_ADMIN \
+docker run --rm --gpus device=1 --user root --cap-add SYS_ADMIN \
   -e LD_LIBRARY_PATH= \
   --entrypoint bash mcscram:cuda12.8-sm70-prof -lc \
   'nsys profile -t cuda --force-overwrite=true -o /tmp/rep --stats=true \

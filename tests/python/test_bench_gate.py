@@ -69,18 +69,21 @@ def test_classify_harness_reuses_image():
 
 
 def test_xerxes_gpu_indices_match_nvml_harness_table():
-    """nvidia-smi / NVML ordinals, not CUDA FASTEST_FIRST (reverse on xerxes)."""
-    assert TARGETS["v100s"]["gpus"] == "device=0"
-    assert TARGETS["v100s"]["lock_path"] == "/tmp/gpu-lock-xerxes-0"
+    """nvidia-smi / NVML ordinals, not CUDA FASTEST_FIRST. Which index each GPU has follows .github/hardware.json and its
+    gpu_name (test_hw_targets.py; checked against the hardware at run time): here, each target locks the file of its
+    own index, the isolated target is the RTX 3070's GPU, and the sharing policy."""
+    for name in ("v100s", "rtx3070", "rtx3070-isolated"):
+        index = TARGETS[name]["gpus"].removeprefix("device=")
+        assert index.isdigit()
+        assert TARGETS[name]["lock_path"] == f"/tmp/gpu-lock-xerxes-{index}"
+    assert TARGETS["v100s"]["gpus"] != TARGETS["rtx3070"]["gpus"]
     assert TARGETS["v100s"]["shared_device"] is True
     assert TARGETS["v100s"]["report_only"] is True
-    assert TARGETS["rtx3070"]["gpus"] == "device=1"
-    assert TARGETS["rtx3070"]["lock_path"] == "/tmp/gpu-lock-xerxes-1"
     assert TARGETS["rtx3070"]["shared_device"] is True
     assert TARGETS["rtx3070"]["report_only"] is True
     isolated = TARGETS["rtx3070-isolated"]
-    assert isolated["gpus"] == "device=1"
-    assert isolated["lock_path"] == "/tmp/gpu-lock-xerxes-1"
+    assert isolated["gpus"] == TARGETS["rtx3070"]["gpus"]
+    assert isolated["device"] == TARGETS["rtx3070"]["device"]
     assert isolated["shared_device"] is False
     assert not isolated.get("report_only")
     assert TARGETS["cpu"]["report_only"] is True
