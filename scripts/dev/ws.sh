@@ -83,23 +83,20 @@ resolve_image() {
   [[ -f "${wt}/toolchain.env" ]] || die "no toolchain.env in ${wt}"
   acpp="$(sed -n 's/^ACPP_REF=//p' "${wt}/toolchain.env" | tail -1)"
   [[ -n "${acpp}" ]] || die "ACPP_REF missing from ${wt}/toolchain.env"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha="$(sha256sum "${wt}/toolchain.env" | cut -c1-12)"
-  else
-    sha="$(shasum -a 256 "${wt}/toolchain.env" | cut -c1-12)"
-  fi
+  # The tag CI publishes: scripts/ci/toolchain-sha.sh hashes the pins and the Dockerfile that consumes them.
+  sha="$(bash "${wt}/scripts/ci/toolchain-sha.sh")" || die "cannot compute the toolchain tag (scripts/ci/toolchain-sha.sh)"
   pinned="ghcr.io/fuzzybit-org/fuzzybits-toolchain:${acpp}-generic-${sha}"
   moving="ghcr.io/fuzzybit-org/fuzzybits-toolchain:${acpp}-generic"
   if dk image inspect "${pinned}" >/dev/null 2>&1 || dk pull -q "${pinned}" >/dev/null 2>&1; then
     echo "${pinned}"
     return
   fi
-  # A pin change in toolchain.env moves the hash before CI publishes that tag. The image does not
-  # contain fetched dependencies (pcfb is fetched at configure time), so the moving tag works.
+  # A pin or Dockerfile change moves the hash before CI publishes that tag. The image does not contain
+  # library dependencies (pcfb is the extern/pcfb submodule), so the moving tag works. Pull it every time: a
+  # host would otherwise keep whatever it pulled first.
   note "${pinned} is not available; using ${moving}"
-  if ! dk image inspect "${moving}" >/dev/null 2>&1; then
-    dk pull -q "${moving}" >/dev/null || die "cannot pull ${moving} (docker login ghcr.io?)"
-  fi
+  dk pull -q "${moving}" >/dev/null 2>&1 || dk image inspect "${moving}" >/dev/null 2>&1 ||
+    die "cannot pull ${moving} (docker login ghcr.io?)"
   echo "${moving}"
 }
 
