@@ -1,9 +1,15 @@
-coverage
+# What tests/python needs besides the wheel; scripts/ci/python-pytest.sh installs this file.
 pytest
-pytest-cov
-lxml
+# numpy: benchmarks/reference (#179), tested by test_reference_estimators.py.
+numpy
+# pyyaml: the registry and workflow consistency tests (test_hw_targets.py, test_self_hosted_reachability.py) read
+# .github/workflows/*.yml and skip without it.
+pyyaml
 # PTY golden tests for the progress line (tests/python/test_progress_line.py) re-draw the captured
 # byte stream through a terminal emulator to check for wrap drift; scripts/analysis/terminal_capture.py
 # also uses wcwidth for cell widths (tests/python/test_terminal_capture.py).
 pyte
 wcwidth
+# Coverage runs: pytest --cov.
+coverage
+pytest-cov
