@@ -122,7 +122,7 @@ without a milestone, with their age.
 - A PR may change only the areas its milestone lists, plus `docs`, `changelog` and `tests`.
 - A **frozen** area is code that stays in place but takes no new work. Changing it needs `scope-exception`, even
   for an interrupt. `roadmap.toml` marks them `frozen = true`.
-- A new directory under a subsystem root (`src/*`, `src/ir/*`, `src/ir/pc/*`, `src/io/*`, `src/compile/*`,
+- A new directory under a subsystem root (`subsystem_roots` in `roadmap.toml`: `src/*`, `src/ir/*`, `src/io/*`,
   `tools/*`, ...) is a new subsystem and needs `scope-exception`. Directories under `lab/` are exempt.
 
 ### 4.3 Surfaces
@@ -182,14 +182,10 @@ PR can be read in one.
 
 ### 5.1 RFC lifecycle
 
-RFCs live in `docs/rfc/` ([README](rfc/README.md)). The `Status:` line is machine-read:
-
-- `proposed`: under discussion. Implementations live in `lab/`, behind an opt-in. No core change may be justified
-  by it alone.
-- `accepted`: the maintainer has agreed. Product issues may now be filed in a milestone.
-- `implemented`, `rejected` or `withdrawn`: final.
-
-The health report lists merged PRs that cite a `proposed` RFC by file name or by issue.
+RFCs live in `docs/rfc/`. Their header, states, what code each state allows and how an RFC is accepted are in
+[rfc/README.md](rfc/README.md). In short: code for a `proposed` RFC lives in `lab/`, behind an opt-in, and no core
+change may be justified by it alone. The health report lists merged PRs that cite a `proposed` RFC by file name or
+by issue (§7).
 
 ### 5.2 Formats
 
@@ -201,10 +197,10 @@ The health report lists merged PRs that cite a `proposed` RFC by file name or by
 
 - **A default changes in a PR of its own.** That PR declares the change in the template, carries
   `surface-approved`, and adds a **Breaking changes** entry with the opt-out.
-- **Default-loop invariant:** whatever `fzb compile` writes with default options, `fzb run` accepts. A
-  default-loop CI job checks this on the fixture corpus: Aralia, `input/ftp/conformance`, `input/ftp/synthetic`.
-  Each model must run to |z| ≤ 4 against its reference, or be refused at compile with a diagnostic listed in its
-  expected file. Adding this job is part of the Correct milestone.
+- **Default-loop invariant:** whatever `fzb compile` writes with default options, `fzb run` accepts. On the
+  fixture corpus (Aralia, `input/ftp/conformance`, `input/ftp/synthetic`) each model must run to |z| ≤ 4 against
+  its reference, or be refused at compile with a diagnostic listed in its expected file. No CI job checks this;
+  the Correct milestone adds one ([ROADMAP.md](../ROADMAP.md)).
 
 ### 5.4 Benchmarks measure; they do not decide
 
@@ -220,8 +216,8 @@ The lab is where ideas are tried without committing `develop` to them.
 ### 6.1 Where
 
 - **`lab/<topic>/`** holds code that should keep building against `develop`. It contains `README.md` (the
-  charter), sources, tests and `FINDINGS.md`. It is built only with `-DFUZZYBITS_LAB=ON`, and never into wheels,
-  images or the default `fzb`. Python prototypes and notebooks go here too.
+  charter), sources, tests and `FINDINGS.md`. It builds with its own scripts (there is no lab CMake option or CI
+  job) and never goes into wheels, images or the default `fzb`. Python prototypes and notebooks go here too.
 - **`lab/<topic>` branches** are for throwaway work. Delete or tag them when the experiment ends.
 
 ### 6.2 Rules
@@ -282,9 +278,9 @@ ordinary Speed work, for example #16, #19 and #164.
 | **PR size** p90 | daily | > 1500 lines |
 | **Stale** open PRs and dead branches | daily | > 3 PRs older than 7 d; > 10 branches |
 
-**The scope check** starts in `warn` mode: findings show in the job summary and as annotations, and the check
-passes. After one week with no false positives that labels could not resolve, set `policy.mode = "enforce"` and
-make `scope` a required check.
+**The scope check** runs in the mode `policy.mode` in `roadmap.toml` sets. In `warn`, findings show in the job
+summary and as annotations, and the check passes. In `enforce`, a blocking finding fails it; make `scope` a
+required check only in that mode.
 
 **The health report** replaces the body of a pinned issue (repository variable `ROADMAP_HEALTH_ISSUE`). It
 comments only when a new kind of alarm appears, so a notification means something changed. The maintainer reads
@@ -318,7 +314,7 @@ Agents follow everything above, plus:
    - Never create labels or milestones.
 4. **Never merge,** and never push to `develop`.
 5. **Do not change governance surfaces** (`roadmap.toml`, this document, CONTRIBUTING.md, CLAUDE.md, `.claude/`,
-   templates, the scope and health scripts) unless the user asks in this session.
+   templates, the scope and health scripts and workflows) unless the user asks in this session.
 6. **When the work outgrows its issue,** stop at the issue's boundary, file a triage issue for the rest, and say so.
 
 `.claude/settings.json` denies `gh pr merge`. `.claude/hooks/scope-guard.sh` blocks the label, milestone and push

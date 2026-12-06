@@ -1,13 +1,13 @@
 # CUDA image builds
 
-Architecture-specific CUDA images live next to the generic production
-`Dockerfile`. Use `Dockerfile.cuda12.8` for anything that has to run on
-Volta (`sm_70`) or that needs a slim runtime / Nsight stage.
-`Dockerfile.cuda` (CUDA 13.5) is **blocked**; see below.
+Published runtime images, including `cuda12.8-sm70`, are built from
+`docker/runtime.Dockerfile` ([images.md](images.md)). This page covers
+`Dockerfile.cuda12.8` (local SMCP AOT images and the Nsight profiler images,
+which CI does not publish) and the blocked `Dockerfile.cuda`.
 
-ARG defaults must match [`toolchain.env`](../toolchain.env) (issue #29 / #59):
-AdaptiveCpp `v25.10.0` (`9f842c7`), clang 20, CUDA 12.8.1. That file is the
-source of truth; pass it through at build time rather than forking versions:
+ARG defaults must match [`toolchain.env`](../toolchain.env), the source of
+truth ([How to bump pins](ci-toolchain.md#how-to-bump-pins)); pass it through
+at build time rather than forking versions:
 
 ```bash
 set -a && . ./toolchain.env && set +a
@@ -20,14 +20,14 @@ docker build -f Dockerfile.cuda12.8 \
   --target scramruntime -t mcscram:cuda-sm70 .
 ```
 
-`cuda-sm70` uses `ACPP_COMPILER_FEATURE_PROFILE_CUDA_SM70=minimal`; the generic
-image uses `ACPP_COMPILER_FEATURE_PROFILE=full`.
+`Dockerfile.cuda12.8` defaults to `ACPP_COMPILER_FEATURE_PROFILE=minimal` (SMCP
+only); `generic` needs `full`.
 
 ## Files
 
 | file | role |
 |---|---|
-| `Dockerfile` | generic production image (SSCP, AdaptiveCpp `v25.10.0`) |
+| `docker/runtime.Dockerfile` | published runtime images ([images.md](images.md)) |
 | `Dockerfile.cuda12.8` | CUDA-only SMCP (and optional generic SSCP), slim runtime + profiler |
 | `Dockerfile.cuda` | CUDA 13.5 experiment; fails unless `--build-arg EXPERIMENTAL=1` |
 | `docker/toolchain.Dockerfile` | CI compiler image (`--target toolchain`); see [ci-toolchain.md](ci-toolchain.md) |
@@ -39,15 +39,16 @@ image uses `ACPP_COMPILER_FEATURE_PROFILE=full`.
 
 `base` → `minimal` → `llvm-clang` → `adaptivecpp-clang` → `builder` →
 `devimage` / `ssh-devimage`, then slim `scramruntime` (from
-`nvidia/cuda:12.8.1-runtime`) and `profiler` / `scramruntime-prof`.
+`CUDA_RUNTIME_IMAGE`) and `profiler` / `scramruntime-prof`.
 
-CI compiler images reuse the `base` → `adaptivecpp-clang` recipe with
-`ACPP_COMPILER_FEATURE_PROFILE=full` (`docker/toolchain.Dockerfile`,
-`--target toolchain`) and publish `ghcr.io/fuzzybit-org/fuzzybits-toolchain`.
+CI compiler images (`docker/toolchain.Dockerfile`, `--target toolchain`)
+follow the same `base` → `llvm-clang` stages, add ROCm and the HIP backend,
+build AdaptiveCpp with `ACPP_COMPILER_FEATURE_PROFILE=full`, and publish
+`ghcr.io/fuzzybit-org/fuzzybits-toolchain`.
 Tags, consumption, and pin bumps: [ci-toolchain.md](ci-toolchain.md).
 
 ```bash
-# SMCP AOT for a single arch (production on Volta: cuda:sm_70)
+# SMCP AOT for a single arch
 docker build -f Dockerfile.cuda12.8 \
   --build-arg ACPP_TARGETS=cuda:sm_70 \
   --target scramruntime -t mcscram:cuda12.8-sm70 .
@@ -79,11 +80,11 @@ semicolon form (Docker ARG cannot easily pass `;`):
 |---|---|---|
 | `ACPP_TARGETS` | `cuda:sm_86` | `cuda:sm_XX`, comma lists for fat binaries, or `generic` |
 | `CUDA_EMBED_PTX` | `highest` | `none` \| `highest` \| `all` \| `ptx-only` |
-| `ACPP_REF` | `v25.10.0` | AdaptiveCpp git ref; same pin as the generic `Dockerfile` |
+| `ACPP_REF` | the `toolchain.env` value | AdaptiveCpp git ref |
 | `ACPP_COMPILER_FEATURE_PROFILE` | `minimal` | `full` required for `generic` SSCP |
-| `CLANG_VERSION` | `20` | CUDA 12.8 is the last toolkit clang 20 officially supports |
-| `CUDA_DEVEL_IMAGE` | `nvidia/cuda:12.8.1-devel-ubuntu24.04` | |
-| `CUDA_RUNTIME_IMAGE` | `nvidia/cuda:12.8.1-runtime-ubuntu24.04` | |
+| `CLANG_VERSION` | the `toolchain.env` value | CUDA 12.8 is the last toolkit clang 20 officially supports |
+| `CUDA_DEVEL_IMAGE` | the `toolchain.env` value | |
+| `CUDA_RUNTIME_IMAGE` | the `toolchain.env` value | |
 | `NSIGHT_COMPUTE_PKG` | `nsight-compute-2025.2.1` | last Nsight Compute with Volta |
 | `NSIGHT_SYSTEMS_PKG` | `nsight-systems-2025.2.1` | not in the CUDA 12.8 Ubuntu 24.04 apt repo (see below) |
 | `NSIGHT_SYSTEMS_DEB_URL` | NVIDIA 2025.2.1 host+CLI `.deb` | used when the apt package is absent |
@@ -107,24 +108,19 @@ clang 20 never emits PTX ISA 8.8, even for `sm_120`. Expect PTX ISA 8.7.
 ## Backend per architecture
 
 Kernel times below are das9201, milliseconds per 1e9 trials, basic_event /
-gates, from nsys (issue #26). Lower is better.
+gates, from nsys (issue #26), with AdaptiveCpp v25.10.0, before the bit-sliced
+gate kernels (#282). Lower is better.
 
-| GPU | SMCP SASS | PTX via driver JIT | generic SSCP | production choice |
+| GPU | SMCP SASS | PTX via driver JIT | generic SSCP | fastest |
 |---|---|---|---|---|
 | Tesla V100S `sm_70` | **306** / 61 (28 regs) | 306 / 62 | 369–370 / 52–64 (64 regs) | **SMCP AOT** (`cuda:sm_70`) |
 | RTX 3070 `sm_86` | 514 / 111 | 553 / 96 | **460** / 101–114 | generic SSCP |
 | RTX 5060 Ti `sm_120` | 441 / 98 | **394** / 101 | (kernels not measured) | embedded PTX (driver JIT) |
 
-Issue #29 therefore ships two Linux CUDA variants: **`generic`** (default
-SSCP, covers `sm_86` / `sm_120` via runtime JIT) and **`cuda-sm70`** (SMCP
-AOT for Volta). There is no specialised production image for `sm_86` or
-`sm_120` yet.
-
-On Volta the upgraded generic SSCP is **host-bound** (~37% GPU busy
-fraction with a warm JIT cache; MC-phase wall ~3.46 s vs 1.15 s for SMCP
-SASS on das9201). That fails issue #24's "≥ 0.9 GPU busy fraction"
-criterion, so **`cuda-sm70` is the production variant on Volta**. That is
-the "#24 or SMCP is used on that architecture" path; see issue #29.
+Published images: `generic`, `cuda12.8-sm70`, `cuda12.8-sm86`,
+`cuda12.8-sm120` ([images.md](images.md#tags)). On Volta, generic SSCP is
+host-bound (about 37% GPU busy with a warm JIT cache; MC wall 3.46 s vs 1.15 s
+for SMCP on das9201, #24), so the server deploys `cuda12.8-sm70`.
 
 `CUDA_FORCE_PTX_JIT=1` forces the driver to ignore embedded SASS and JIT
 the embedded PTX. It is the right way to measure the PTX column. Forward
@@ -158,15 +154,13 @@ docker run --rm --gpus "$GPUS" --entrypoint bash IMG \
 
 `SMOKE_N`, `SMOKE_TIMEOUT`, `SMOKE_Z_MAX`, `SMOKE_INPUT_DIR` override the
 defaults. Run this on **both** `cuda-sm70` and the generic image on a
-V100S; that is the #24 regression (the June 2026 generic-SSCP image
-returned exactly 0 on several models).
+V100S: generic SSCP once returned exactly 0 there (#24).
 
 ## Nsight / driver compatibility
 
-Host driver on the validation machines is **580** (CUDA 13.0). Profiling
-needs root, `--cap-add SYS_ADMIN`, and an empty `LD_LIBRARY_PATH` so the
-CUDA 12.8 compat `libcuda` does not shadow the host driver (`GPUS` as in
-[Smoke tests](#smoke-tests)):
+Profiling needs root, `--cap-add SYS_ADMIN`, and an empty `LD_LIBRARY_PATH`
+so the CUDA 12.8 compat `libcuda` does not shadow the host driver (`GPUS` as
+in [Smoke tests](#smoke-tests)):
 
 ```bash
 docker run --rm --gpus "$GPUS" --user root --cap-add SYS_ADMIN \
@@ -181,6 +175,8 @@ The profiler stage sets `QT_QPA_PLATFORM=offscreen` and installs the
 QdstrmImporter system libraries (GLX, xcb, NSS, …). Without those, `nsys
 profile` on the slim runtime writes only a `.qdstrm` and never produces an
 importable `.nsys-rep`.
+
+The table was measured on hosts with driver **580** (CUDA 13.0).
 
 | tool | version | driver | notes |
 |---|---|---|---|

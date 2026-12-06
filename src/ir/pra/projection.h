@@ -149,8 +149,8 @@ struct target_binding final {
 };
 
 // Sparse maps between a PRA model and the PC circuit lowered from it
-// (docs/pra-pc-ir-architecture.md). Lookups in both directions are binary
-// searches over sorted columns.
+// (docs/IR-PRA-REQUIREMENTS.md, Projection Requirement). Lookups in both
+// directions are binary searches over sorted columns.
 class pc_projection final {
   public:
     pc_projection() = default;

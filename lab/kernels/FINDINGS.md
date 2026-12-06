@@ -60,7 +60,7 @@ and the RTX 3070 (0.98, 0.96) the 95% intervals span 1: that host's load average
    two A/Bs on one host at once moved base times between 12.4 and 25.3 s.
 3. **`ws.sh` toolchain (#269).** It hashes only `toolchain.env`, CI also hashes
    `docker/toolchain.Dockerfile`, so `ws.sh` falls back to the moving tag and keeps a stale local copy. Create
-   workspaces with `TOOLCHAIN_IMAGE` set to the CI tag.
+   workspaces with `TOOLCHAIN_IMAGE` set to the CI tag. Fixed by #309.
 4. **`ACPP_APPDB_DIR`.** Runtime images contain a root-owned `/tmp/acpp-appdb`; pointing `ACPP_APPDB_DIR`
    there makes AdaptiveCpp abort (it cannot create its app directory). Use
    `/home/coder/.cache/fuzzybits/acpp`, as the harness does.

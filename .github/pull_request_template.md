@@ -18,7 +18,7 @@ feature, a pin bump or a refactor (docs/planning.md §4). -->
 - Milestone of the issue:
 - Surfaces (tick what applies; each needs `surface-approved` and, where marked, a CHANGELOG entry):
   - [ ] changes a user-visible default (CHANGELOG **Breaking changes**, with the opt-out)
-  - [ ] fzb CLI or Python API (CHANGELOG)
+  - [ ] fzb CLI, Python API or server API (CHANGELOG)
   - [ ] `.pcfb` pin, schema version or query kind (CHANGELOG; needs an accepted RFC)
   - [ ] new or changed dependency or toolchain pin
   - [ ] workflow triggers, runners, permissions or secrets

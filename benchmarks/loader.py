@@ -16,14 +16,15 @@ ALLOWED_TAGS = frozenset({"accuracy", "perf", "hard", "pwr"})
 ALLOWED_SOURCES = frozenset({"aralia", "pwr"})
 TARGET_HITS = 1000
 # Below this expected-hit count a 4-sigma test has no power: 0 hits yields
-# |z| = sqrt(n p_ref) < 4. The owner's "e.g. 100" is the same order of
-# magnitude; 16 is the vacuous-pass bound, so isp9607 (n·p ≈ 96) is low-power
-# rather than infeasible.
+# |z| = sqrt(n p_ref) < 4: 16 is the vacuous-pass bound, so isp9607
+# (n·p ≈ 96) is low-power rather than infeasible.
 INFEASIBLE_HITS = 16
 LOW_POWER_HITS = TARGET_HITS
-# 2^-32 Bernoulli high-word threshold (#17): events with p below this become 0.
+# v1's infeasibility cutoff: the 2^-32 sampler threshold before #164 (#17).
+# Kept for v1; retiring it is #270.
 SAMPLER_MIN_P = 2.0 ** -32  # 2.3283064365386963e-10
-# Engine pass size is 2^20; ``fzb run --trials 1e8`` actually executes 96·2^20.
+# Accuracy trial counts are multiples of 2^20, the dataset's trial quantum;
+# FZB_1E8 is the first such multiple at or above 1e8.
 TRIAL_UNIT = 1 << 20
 FZB_1E8 = 96 << 20  # 100_663_296
 MIN_ACCURACY_TRIALS = TRIAL_UNIT

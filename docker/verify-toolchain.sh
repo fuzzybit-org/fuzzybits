@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the CI toolchain image on a Docker context and measure
-# cmake --preset generic|cuda-sm70 on hosted-runner-sized resources.
+# Build the CI toolchain image on a Docker context and time two of the Linux
+# presets it serves (generic, cuda-sm70) at --cpus=4 -m 16g.
 # Does not push to GHCR.
 set -euo pipefail
 

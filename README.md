@@ -11,10 +11,12 @@ No cut sets are generated and nothing is truncated or bounded. The
 cost is that, for a fixed relative error, the number of trials grows
 as 1/p.
 
-Status: alpha (0.18.7). Each compile produces one query: the top gate
-of the first fault tree, or the gate named with --target. Event-tree
-sequences and end states are not compiled yet
-([#92](https://github.com/fuzzybit-org/fuzzybits/issues/92)).
+Status: alpha (0.18.7). An OpenPSA MEF compile writes one target query
+(the top gate of the first fault tree, or the gate named with
+--target) and one query per --watch name under it; a CAFTA FTP compile
+writes queries per target, query kind and initiating event (see
+docs/ftp-input.md). Event-tree sequences and end states are not
+compiled ([#92](https://github.com/fuzzybit-org/fuzzybits/issues/92)).
 
 
 When to use it, and when not
@@ -27,40 +29,40 @@ run out of memory or time, or where you want the only error in the
 answer to be a stated sampling error rather than an unreported
 truncation error.
 
-Example: nus9601 from the Aralia set (1,567 basic events, exact
-p = $9.94 \times 10^{-6}$). SCRAM's BDD and ZBDD run out of memory on it, and the
-exact value took 2.5 hours with ganak. fuzzybits runs $10^8$ trials,
-gets 965 hits and estimates $9.59 \times 10^{-6}$ ± 6% (95%) in about 0.6 s on a
-Tesla V100S or 12 s on an 8-core i7-9700 (sampling time, start-up
-excluded). The ganak time comes from a different machine, so treat
-the comparison as indicative.
+Example: nus9601 from the Aralia set (1,567 basic events; exact
+p = $9.94 \times 10^{-6}$, the dataset's reference: docs/benchmarks.md). SCRAM's
+BDD and ZBDD run out of memory on it. fuzzybits estimates it to ±6%
+(95%) with $10^8$ trials: in the published benchmark of release v0.18.6
+on a Tesla V100S, 100,663,296 trials gave 991 hits
+($9.84 \times 10^{-6}$) in 0.58 s of GPU kernel time (metric
+gpu_total_ms; the published results are linked under Accuracy).
 
-It is not the right tool, yet, for very rare events. For a fixed
+It is not the right tool for very rare events. For a fixed
 relative error the number of trials grows as 1/p (see How many
 trials): p = $10^{-8}$ to ±10% needs about $4 \times 10^{10}$ trials, and four Aralia
 models with p between $1.4 \times 10^{-8}$ and $1.1 \times 10^{-13}$ are infeasible at the
-$10^8$-trial cap (see Accuracy). Exact module collapse and importance
-sampling are planned, not done
-([#21](https://github.com/fuzzybit-org/fuzzybits/issues/21),
-[#6](https://github.com/fuzzybit-org/fuzzybits/issues/6)).
+$10^8$-trial cap (see Accuracy). Exact module collapse
+([#21](https://github.com/fuzzybit-org/fuzzybits/issues/21)) is not
+implemented, and importance sampling
+([#6](https://github.com/fuzzybit-org/fuzzybits/issues/6)) is not
+scheduled.
 
 
 Install
 -------
 
-    pip install fuzzybits fuzzybits-server
+    pip install fuzzybits
 
-Wheels are built for CPython 3.12 to 3.15 on Linux x86_64 (glibc 2.39
-or newer, for example Ubuntu 24.04), macOS 15+ on Intel and macOS 26+
-on Apple Silicon. On Linux, an NVIDIA GPU needs only the driver (CUDA
-12.8 or newer). AMD GPUs run through HIP and need the ROCm 7 user space
-(see docs/python.md), from 0.18.7 on.
+Python versions and platforms: docs/releasing.md (Limits). What each
+wheel bundles, and what a GPU needs: docs/python.md. On Linux, an
+NVIDIA GPU needs only the driver. AMD GPUs run through HIP and need the
+ROCm 7 user space, from 0.18.7 on.
 On Apple Silicon, the GPU is supported through Metal.
 Running more than one pass per step on Metal (fuzzybits-server's
 FUZZYBITS_PASSES_PER_STEP above 1) can return wrong counts
 ([#171](https://github.com/fuzzybit-org/fuzzybits/issues/171)).
 On Intel Macs, sampling runs on the CPU.
-There is no Windows wheel on PyPI yet
+There is no Windows wheel on PyPI
 ([#101](https://github.com/fuzzybit-org/fuzzybits/issues/101)).
 
 
@@ -74,27 +76,29 @@ Compile the model once, then sample it:
 
 The result is one line per query: name, estimate, 95% confidence
 interval, number of trials and number of hits. For
-input/Aralia/chinese.xml from this repository:
+input/Aralia/chinese.xml from this repository the line looks like
+this (illustrative digits):
 
     r1  1.17652615e-03  [1.16982950e-03, 1.18322280e-03]  n=100663296  hits=118433
 
 The exact top-event probability of this model, from a BDD, is
-$1.17058 \times 10^{-3}$. The trial count is rounded up to whole sampling passes,
-and the same model and trial count always print the same line.
+$1.17058 \times 10^{-3}$. The trial count is rounded up to whole sampling passes.
+A release prints the same line for the same model and trial count; the
+digits change when a release changes the random stream (CHANGELOG.md).
 
 CAFTA FTP projects compile the same way, from files or a directory:
 
     fzb compile project_dir/ -o model.pcfb
 
 Every FTP target is a probability query, which `fzb run` samples. `--kind hull` asks for the
-monotone hull instead, which `fzb run` does not sample yet; see docs/ftp-input.md.
+monotone hull instead, which `fzb run` refuses (`pcfb.unsupported-query-kind`); see docs/ftp-input.md.
 
 fzb compile expands common-cause failure groups by default; add --no-ccf
 to leave them out. --target and --watch repeat, and --target @FILE reads
 one name per line (OpenPSA/MEF and nombrilo input take one target). Add
 --backend cuda, --backend hip or --backend metal to fzb run to use an
 NVIDIA, AMD or Apple Silicon GPU (--backend omp for the CPU), or --json for machine-readable
-output. fzb --help lists all options.
+output. fzb <command> --help lists the options of a command.
 
 
 Web UI
@@ -106,9 +110,8 @@ Put your .xml models in a folder, install the server and start it:
     fzb serve --data-dir ./models --open
 
 --open opens http://localhost:8000 in your browser; pick a model and
-start sampling. fzb serve takes the options of fuzzybits-server, which
-starts the same server (fzb serve --help lists them). Only the fzb of the
-Python package has serve; the native fzb in the Docker images does not.
+start sampling. fzb serve is described in docs/python.md, and the
+server in tools/server/README.md.
 The Benchmarks tab (http://localhost:8000/benchmarks) plots published
 release-vs-develop history; see docs/benchmarks.md.
 
@@ -117,14 +120,19 @@ Or run the same server with Docker, no Python needed:
     docker run --rm -p 127.0.0.1:8000:8000 -v "$PWD/models:/data:ro" \
         ghcr.io/fuzzybit-org/fuzzybits-server:v0.18.7
 
-For an NVIDIA GPU, add --gpus all -e ACPP_VISIBILITY_MASK=cuda (this
-needs the NVIDIA Container Toolkit).
+For an NVIDIA GPU, add --gpus all (this needs the NVIDIA Container
+Toolkit); the server then picks CUDA, and -e FUZZYBITS_BACKEND=cuda
+forces it.
 
 To try the example models that come with this repository:
 
     git clone https://github.com/fuzzybit-org/fuzzybits.git
     cd fuzzybits
     docker compose up -d
+
+docker-compose.yml publishes port 8000 on all network interfaces, not
+only on 127.0.0.1 as the docker run line above does, and the server
+has no authentication.
 
 
 How it works
@@ -166,9 +174,10 @@ Eight of the 64 trials in a word, for X1 = A or not B:
 
 The initiating event is not sampled. The tallies estimate the
 conditional probabilities P(sequence | I), and a sequence frequency is
-Fr(I) · P(sequence | I). fzb does not compile the event-tree part yet
-([#92](https://github.com/fuzzybit-org/fuzzybits/issues/92)); today it
-compiles one fault-tree top, such as X, Y or Z here.
+Fr(I) · P(sequence | I). fzb does not compile the event-tree part
+([#92](https://github.com/fuzzybit-org/fuzzybits/issues/92)): one
+compile takes one fault-tree top, such as X, Y or Z here, as its
+target, and --watch adds gates under it.
 
 After n trials, a node that was true in h of them has the estimate
 p = h/n, and fzb prints the interval $p \pm 1.96\sqrt{p(1 - p)/n}$.
@@ -187,18 +196,14 @@ about $n = 1.96^2 \cdot (1 - p) / (d^2 \cdot p)$ trials:
 | $10^{-6}$ | $3.8 \times 10^8$  | $3.8 \times 10^{10}$ |
 | $10^{-8}$ | $3.8 \times 10^{10}$ | $3.8 \times 10^{12}$ |
 
-Measured sampling rates for three Aralia models, as GPU kernel time on
-a Tesla V100S and in-process sampling time on an Intel i7-9700 with 8
-threads (start-up and JIT excluded; method in docs/benchmarks.md):
-
-| model (basic events / gates) | V100S                 | i7-9700               |
-|------------------------------|-----------------------|-----------------------|
-| chinese (25 / 36)            | ~ $10^{10}$ trials/s   | ~ $8 \times 10^7$ trials/s |
-| das9201 (122 / 82)           | ~ $2.4 \times 10^9$    | ~ $2.6 \times 10^7$    |
-| das9701 (267 / 2,226)        | ~ $4.6 \times 10^8$    | ~ $4.8 \times 10^6$    |
-
-At das9701's rate on the V100S, p = $10^{-6}$ to ±10% takes about 0.8 s,
-and p = $10^{-8}$ to ±1% about 2.3 hours.
+The time per trial depends on the model and the device. In the
+published benchmark of release v0.18.6 on a Tesla V100S, das9701 (267
+basic events, 2,226 gates) ran 100,663,296 trials in 0.20 s of GPU
+kernel time (gpu_total_ms), about $5 \times 10^8$ trials/s. At that
+rate p = $10^{-6}$ to ±10% takes about 0.8 s, and p = $10^{-8}$ to ±1%
+about 2 hours. The sampling times of the benchmark's performance
+models, per release and device, are in the published results (see
+Accuracy; method in docs/benchmarks.md).
 
 
 Accuracy
@@ -206,16 +211,15 @@ Accuracy
 
 Each release, and each pull request in this repository that changes
 the engine, runs all 43 Aralia fault trees and compares every estimate
-with the exact top-event probability (from a BDD; for nus9601, from an
-exact ganak computation). A run fails if an estimate is more than 4
-standard errors from the exact value, for models where the expected
-number of hits n·p is at least 16.
+with the exact top-event probability (from a BDD; for nus9601, the
+dataset's recorded reference). The pass rule, and how models too rare for the
+$10^8$-trial cap are reported, are in docs/benchmarks.md (Trial counts
+and power rule).
 
-Every published accuracy run since 0.17.1 (CPU, V100S, RTX 3070, RTX
-5060 Ti) has 38 passes and one low-power pass: isp9607, p ≈ $9.5 \times 10^{-7}$,
-about 96 expected hits. Four models are infeasible at the $10^8$-trial
-cap and are reported as such: das9205 (p ≈ $1.4 \times 10^{-8}$), das9204
-($2.2 \times 10^{-11}$), edf9206 ($8.6 \times 10^{-12}$) and das9209 ($1.1 \times 10^{-13}$). Per-release data:
+Published release runs on CPU, V100S and RTX 3070, from 0.17.1 to
+0.18.6, have 38 passes, one low-power pass (isp9607) and four
+infeasible models (das9204, das9205, das9209, edf9206). Every run,
+including failed ones:
 https://fuzzybit-org.github.io/fuzzybits/bench/v1/index.json
 
 
@@ -232,7 +236,7 @@ Limits
   each is rounded down by less than $2^{-64}$, and every $p \ge 2^{-64}$ is sampled at a
   nonzero rate ([#17](https://github.com/fuzzybit-org/fuzzybits/issues/17)).
 - Results are deterministic for a given model and trial count.
-  --seed is not supported yet
+  --seed takes only its default, 372
   ([#65](https://github.com/fuzzybit-org/fuzzybits/issues/65)), so
   repeated runs are not independent replications.
 - Basic events are sampled independently. Dependence comes only from
@@ -252,9 +256,10 @@ Status
 | AMD GPU (HIP, ROCm 7)                                           | yes, from 0.18.7 |
 | Probabilities below $2^{-32}$, down to $2^{-64}$                | yes ([#17](https://github.com/fuzzybit-org/fuzzybits/issues/17)) |
 | Event-tree sequences and end states in one pass                 | not yet ([#92](https://github.com/fuzzybit-org/fuzzybits/issues/92)) |
-| Probabilities of intermediate gates                             | not yet ([#96](https://github.com/fuzzybit-org/fuzzybits/issues/96)) |
+| Probabilities of named gates, with --watch                      | yes       |
+| Probabilities of every gate at once                             | not yet ([#96](https://github.com/fuzzybit-org/fuzzybits/issues/96)) |
 | Importance measures (Birnbaum, Fussell–Vesely, RAW, RRW)        | not yet   |
-| Importance sampling for rare events                             | not yet ([#6](https://github.com/fuzzybit-org/fuzzybits/issues/6)) |
+| Importance sampling for rare events                             | not scheduled ([#6](https://github.com/fuzzybit-org/fuzzybits/issues/6)) |
 | User-set random seed                                            | not yet ([#65](https://github.com/fuzzybit-org/fuzzybits/issues/65)) |
 
 

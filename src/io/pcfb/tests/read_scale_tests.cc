@@ -128,8 +128,7 @@ TEST_CASE("pcfb reader reads a 1e5-node circuit in under a second", "[io][pcfb][
         std::mt19937_64 rng(0x219);
         const auto model = layered(rng, shuffled);
         REQUIRE(model.node_count() >= scale_nodes - scale_nodes / 100);
-        // The pinned pcfb::builder::finish is quadratic in the operator count, so writing takes a while;
-        // only the read is timed.
+        // Only the read is timed.
         auto written = writer::write(model.to_handle(), writer::write_options{});
         REQUIRE(written);
         const auto &bytes = written.value().bytes;

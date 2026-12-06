@@ -12,8 +12,7 @@ untracked (not ignored) files of the checkout with `tar` before each command.
 
 - A Docker client and a Docker context for the build host, for example
   `docker context create build-host --docker host=ssh://USER@HOST`. The host needs CPU cores, disk
-  for the build trees, and access to `ghcr.io/fuzzybit-org/fuzzybits-toolchain`
-  (`docker login ghcr.io` on the host if the package is private).
+  for the build trees, and access to `ghcr.io/fuzzybit-org/fuzzybits-toolchain`.
 - The checkout: any clone or `git worktree` of this repository.
 
 The build host is chosen at run time and never written into the repository:
@@ -117,12 +116,11 @@ container. Never print, commit or paste private identifiers or values; report ag
 
 ## Images
 
-The image is the toolchain tag CI publishes
-(`ghcr.io/fuzzybit-org/fuzzybits-toolchain:${ACPP_REF}-generic-<sha12>`, where `scripts/ci/toolchain-sha.sh`
-hashes `toolchain.env` and `docker/toolchain.Dockerfile`). A change to either moves the hash before CI
-publishes the new tag; then `ws.sh` pulls the moving tag `${ACPP_REF}-generic` and uses it, with a note
-(library dependencies such as pcfb are not part of the image: pcfb is the `extern/pcfb` submodule, which
-`sync` copies with the checkout when it is initialised).
+The image is the immutable toolchain tag CI publishes for the checkout's toolchain
+([tags](../../docs/ci-toolchain.md#tags)). Until CI has published it, as after a toolchain change, `ws.sh`
+pulls the moving tag `${ACPP_REF}-generic` and uses it, with a note (library dependencies such as pcfb are
+not part of the image: pcfb is the `extern/pcfb` submodule, which `sync` copies with the checkout when it
+is initialised).
 `TOOLCHAIN_IMAGE=...` overrides both. An existing workspace keeps the image it was created with; run
 `down` and start again to pick up a new one.
 

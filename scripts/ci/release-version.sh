@@ -9,8 +9,8 @@
 #
 # Version strings: pyproject.toml `version` and its `server` extra's
 # `fuzzybits-server==` pin, python/fuzzybits/__init__.py `__version__`, and,
-# once tools/server is the `fuzzybits-server` distribution, its `version` plus
-# the `fuzzybits==` pin.
+# when tools/server/pyproject.toml names the `fuzzybits-server` distribution,
+# its `version` plus the `fuzzybits==` pin.
 set -euo pipefail
 
 root_toml=pyproject.toml

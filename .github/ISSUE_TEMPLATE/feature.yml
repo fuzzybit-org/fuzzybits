@@ -48,7 +48,7 @@ body:
       description: Each needs `surface-approved` on its PR (docs/planning.md §4.3, §5).
       options:
         - label: a user-visible default
-        - label: fzb CLI or Python API
+        - label: fzb CLI, Python API or server API
         - label: .pcfb pin, schema version or query kind (needs an accepted RFC)
         - label: a new dependency or toolchain pin
         - label: a new directory or subsystem

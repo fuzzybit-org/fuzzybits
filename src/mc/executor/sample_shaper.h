@@ -7,8 +7,8 @@
  * @details
  * The sample shaper decides how many Bernoulli trials each node samples per
  * device pass (an "iteration").  The result is a 1-D @ref event::sample_shape
- * with @c batch_size == 1 and @c bitpacks_per_batch == B, where each work-item
- * processes one bit-pack (e.g. 64 trials for @c uint64_t).
+ * with @c batch_size == 1 and @c bitpacks_per_batch == B, a bit-pack holding one
+ * trial per bit (64 trials for @c uint64_t).
  *
  * The single free variable is
  *
@@ -18,12 +18,6 @@
  * small set of inequalities (device memory, total-work, optimistic throughput,
  * cache-line alignment, and power-of-2 sizing).  See that method for the full
  * derivation.
- *
- * Historically a fuzzy @c overhead_ratio knob inflated the per-node memory
- * footprint as a proxy for "use less device memory".  It had no precise meaning
- * and was abused to indirectly tune throughput.  It has been removed in favour
- * of an explicit, semantically meaningful @c requested_trials_per_pass target
- * (optimistic: the realized value may be smaller after constraints are applied).
  *
  * @copyright Copyright (C) 2025 Arjun Earthperson
  * This program is free software; you can redistribute it and/or modify
