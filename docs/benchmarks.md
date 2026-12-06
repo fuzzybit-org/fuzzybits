@@ -256,9 +256,9 @@ with the same recipe and timed alternately on the same host** (lesson from
 | job | runner | what | merge? |
 |---|---|---|---|
 | `bench-accuracy` | `fuzzybits-ci` | head image, every `accuracy` model | blocks on \|z\| > 4 (and harness `block`/`error`) |
-| `bench-perf-rtx3070` | `public-ci` RTX 3070 (`sm_86,rtx_3070`, NVML GPU 1) | screen: A/B vs develop runtime image, `sample_s`, 6 rounds × 1.5 s, `--attempts 2` | **report-only**; a model flagged in both attempts requires `bench-perf-isolated` |
+| `bench-perf-rtx3070` | `public-ci` RTX 3070 (`sm_86,rtx_3070`, NVML GPU 0) | screen: A/B vs develop runtime image, `sample_s`, 6 rounds × 1.5 s, `--attempts 2` | **report-only**; a model flagged in both attempts requires `bench-perf-isolated` |
 | `bench-perf-isolated` | same runner, environment `gpu-isolated` | A/B, `sample_s`, 12 rounds × 1.0 s, exclusive (`rtx3070-isolated`) | runs only after a double flag and a manual approval; blocks when `ci_lo > 1.03` |
-| `bench-perf-v100s` | `public-ci` V100S (`sm_70,v100s`, NVML GPU 0) | A/B, `sample_s`, 6 rounds × 1.5 s | **report-only**; shares the GPU with the live and dev fuzzybits-server |
+| `bench-perf-v100s` | `public-ci` V100S (`sm_70,v100s`, NVML GPU 1) | A/B, `sample_s`, 6 rounds × 1.5 s | **report-only**; shares the GPU with a resident llama-server |
 | `bench-perf-rtx5060ti` | `public-ci` RTX 5060 Ti (`sm_120,rtx_5060ti_8gb`, NVML GPU 0 on shelly) | same as V100S | **report-only**; ~0.5 GiB free beside VLLM |
 | `bench-perf-gfx1012` | `public-ci` `amd-gpu` (mbp-1 on bubs) | A/B on the Radeon Pro 5500M via HIP, `sample_s`, 6 rounds × 1.5 s; skipped while either image predates the HIP backend | **report-only**, `continue-on-error` |
 | `bench-perf-cpu` | `fuzzybits-bench` (gateway) | A/B, `cpu_sample_s` | **report-only** (#124) |
@@ -277,8 +277,8 @@ Container start-up, sizing and warm-up runs come on top.
 
 **When the screen flags twice.** The PR comment says so, and
 `bench-perf-isolated` waits for approval in the `gpu-isolated` environment.
-Clear the RTX 3070 first (stop parakeet, the old server and any other GPU
-process on GPU 1), then approve. The isolated target refuses to start while
+Clear the RTX 3070 first (stop the live and dev fuzzybits-server and any
+other GPU process on GPU 0), then approve. The isolated target refuses to start while
 any other compute process is on the device (`inconclusive`, so the check
 fails), and marks a model `inconclusive` if one appears during its rounds.
 Rerun the job after clearing the GPU. `bench-summary` waits for the isolated
@@ -302,9 +302,13 @@ that file made `bench-perf-v100s` fail with `inconclusive`. A leftover
 directory from the old scheme still works as a `flock` target. To hold a GPU
 by hand, run `flock /tmp/gpu-lock-xerxes-1 <command>`. Indices
 are **nvidia-smi / NVML / docker `--gpus device=N`**, matching the harness
-table — on xerxes, GPU 0 = Tesla V100S (PCI 42:00.0, lock-0), GPU 1 = RTX 3070
-(PCI 43:00.0, lock-1); on shelly, GPU 0 = RTX 5060 Ti (lock-0). Do not derive
-them from CUDA's default FASTEST_FIRST ordering (the reverse on xerxes).
+table — on xerxes, GPU 0 = RTX 3070 (PCI 06:00.0, lock-0), GPU 1 = Tesla V100S
+(PCI 42:00.0, lock-1) and GPU 2 = a second V100S (PCI 43:00.0, no target); on
+shelly, GPU 0 = RTX 5060 Ti (lock-0). Do not derive them from CUDA's default
+FASTEST_FIRST ordering, which differs. Indices move when a host's GPUs change,
+so a run checks that its index selects the GPU it names: the harness refuses
+the target (`guards.require_device`, `inconclusive`), and `gpu.yml` and
+`images.yml` fail on a `gpu_name` mismatch (`.github/hardware.json`).
 V100S / RTX 3070 / RTX 5060 Ti jobs also take GitHub `concurrency` groups
 `gpu-xerxes-v100s` / `gpu-xerxes-3070` / `gpu-shelly-5060ti`
 (`cancel-in-progress: false`) so they queue behind `images.yml` smoke; the

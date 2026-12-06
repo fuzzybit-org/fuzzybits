@@ -121,6 +121,36 @@ def test_bench_history_runs_on_matches_registry(job: str, target: str):
     assert _workflow("bench-history.yml")["jobs"][job]["runs-on"] == TARGETS[target]["runs_on"]
 
 
+# docker_gpus names nvidia-smi indices, which move when a host's GPUs change: every copy of a target's index must move
+# with the registry's, and a lock file /tmp/gpu-lock-<host>-N guards device N.
+@pytest.mark.parametrize(
+    ("job", "target"),
+    [("measure-v100s", "sm70"), ("measure-rtx3070", "sm86"), ("measure-rtx5060ti", "sm120")],
+)
+def test_bench_history_devices_match_registry(job: str, target: str):
+    env = _workflow("bench-history.yml")["jobs"][job]["env"]
+    assert env["DOCKER_GPUS"] == TARGETS[target]["docker_gpus"]
+    assert env["LOCK_PATH"].endswith("-" + TARGETS[target]["docker_gpus"].removeprefix("device="))
+
+
+@pytest.mark.parametrize(
+    ("bench_target", "target"),
+    [("v100s", "sm70"), ("rtx3070", "sm86"), ("rtx3070-isolated", "sm86"), ("rtx5060ti", "sm120")],
+)
+def test_bench_harness_devices_match_registry(bench_target: str, target: str):
+    from benchmarks.harness.cli import TARGETS as BENCH_TARGETS
+
+    bench = BENCH_TARGETS[bench_target]
+    assert bench["gpus"] == TARGETS[target]["docker_gpus"]
+    assert bench["device"] == TARGETS[target]["gpu_name"]
+    assert bench["lock_path"].endswith("-" + bench["gpus"].removeprefix("device="))
+
+
+def test_a_target_with_docker_gpus_names_its_gpu():
+    spec = {k: v for k, v in TARGETS["sm86"].items() if k != "gpu_name"}
+    assert any("gpu_name" in e for e in hw.validate({"sm86": spec}))
+
+
 def test_smoke_amd_runs_on_matches_registry():
     assert _workflow("images.yml")["jobs"]["smoke-amd"]["runs-on"] == TARGETS["gfx1012"]["runs_on"]
 

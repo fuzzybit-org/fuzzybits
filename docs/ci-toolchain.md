@@ -291,6 +291,16 @@ job "hardware disabled". Matrix jobs (`gpu.yml`, the `images.yml` GPU smoke,
 line in `hw-targets.yml`'s `env`, and its variable in
 `.github/actionlint.yaml`.
 
+A target's `docker_gpus` is `docker --gpus` syntax over the host's `nvidia-smi`
+indices (never CUDA ordinals). Those indices move when a host's GPUs are
+added, removed or moved between slots, so every target with `docker_gpus`
+also names its GPU in `gpu_name`, as `nvidia-smi --query-gpu=name` prints it
+(`hw_targets.py check` refuses a target without it). The GPU mapping probe of
+`gpu.yml` and `images.yml` fails when the index selects another GPU. The
+benchmark harness checks its own targets the same way, and
+`tests/python/test_hw_targets.py` keeps its device indices and those of
+`bench-history.yml` equal to the registry's.
+
 ## How to bump pins
 
 1. Edit [`toolchain.env`](../toolchain.env) only. Do not fork versions into

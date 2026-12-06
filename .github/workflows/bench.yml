@@ -13,9 +13,9 @@
 # .github/hardware.json); bench-summary reports it as disabled, never failed.
 # GPU A/B times in-process fuzzybits.run on runs sized to SECONDS_PER_RUN,
 # capped at BUDGET_S of timed sampling per attempt.
-# xerxes GPU indices are NVML/nvidia-smi (GPU 0 = V100S, GPU 1 = RTX 3070),
-# never CUDA FASTEST_FIRST. Jobs flock /tmp/gpu-lock-xerxes-{0,1},
-# /tmp/gpu-lock-shelly-0 and /tmp/gpu-lock-bubs-amd-0.
+# xerxes GPU indices are NVML/nvidia-smi (GPU 0 = RTX 3070, GPUs 1 and 2 = V100S),
+# never CUDA FASTEST_FIRST. Jobs flock /tmp/gpu-lock-xerxes-N for the device
+# index N they use, /tmp/gpu-lock-shelly-0 and /tmp/gpu-lock-bubs-amd-0.
 #
 # runs-on expressions must stay byte-identical to
 # scripts/ci/check-self-hosted-reachability.py APPROVED_PR_RUNS_ON_*.
@@ -404,8 +404,10 @@ jobs:
           if-no-files-found: warn
 
   # NVML / nvidia-smi / docker `--gpus device=N` on xerxes (not CUDA FASTEST_FIRST):
-  # GPU 0 = Tesla V100S (PCI 42:00.0, lock-0, group gpu-xerxes-v100s, shared with live/dev);
-  # GPU 1 = RTX 3070 (PCI 43:00.0, lock-1, group gpu-xerxes-3070, shared_device).
+  # GPU 0 = RTX 3070 (PCI 06:00.0, lock-0, group gpu-xerxes-3070, shared with live/dev);
+  # GPU 1 = Tesla V100S (PCI 42:00.0, lock-1, group gpu-xerxes-v100s, shared with a llama-server);
+  # GPU 2 = Tesla V100S (PCI 43:00.0, held by the same llama-server; no CI job uses it).
+  # The harness refuses a target whose device index selects another GPU (guards.require_device).
   # Screen: report-only, repeats flagged models once; two flags -> bench-perf-isolated.
   bench-perf-rtx3070:
     name: bench-perf-rtx3070

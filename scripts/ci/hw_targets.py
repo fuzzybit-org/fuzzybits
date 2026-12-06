@@ -51,6 +51,9 @@ def validate(targets: Mapping[str, Mapping[str, Any]]) -> list[str]:
             errors.append(f"{name}: runs_on must be a hosted label or {{group, labels}}")
         if not spec.get("device"):
             errors.append(f"{name}: device is required")
+        # docker_gpus names nvidia-smi indices, which move when a host's GPUs change; gpu.yml checks gpu_name.
+        if spec.get("docker_gpus") and not isinstance(spec.get("gpu_name"), str):
+            errors.append(f"{name}: a target with docker_gpus needs gpu_name, the nvidia-smi name of that GPU")
     return errors
 
 
