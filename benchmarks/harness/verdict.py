@@ -71,10 +71,11 @@ def ratio_verdict(
       (we are confident the slowdown is above the threshold).
     * **warn** if the CI excludes 1 but the lower bound is still below the
       threshold.
-    * **pass** otherwise, including a large median that is not significant.
+    * **pass** otherwise, including a large point estimate that is not significant.
     """
     if not (ci_lo <= ratio <= ci_hi):
-        # Point estimate should sit in the CI; if a bootstrap is degenerate, don't block.
+        # A paired_log_ratio_ci interval always contains its point estimate; one that
+        # does not is degenerate (NaN), so don't block.
         return "inconclusive"
     if ci_lo > 1.0 + block_slowdown:
         return "block"

@@ -28,7 +28,7 @@ python scripts/analysis/module_census.py input/Aralia
 # Files and globs (quote globs; ** is recursive), all metrics to CSV and JSON.
 # The synthetic models are the input/synthetic-models git submodule:
 #   git submodule update --init input/synthetic-models
-python scripts/analysis/module_census.py --csv census.csv --json census.json \
+python scripts/analysis/module_census.py --csv /tmp/census.csv --json /tmp/census.json \
     input/Aralia/nus9601.xml 'input/synthetic-models/models/2_to_100k/openpsa/ft-1000-0*.xml'
 
 # Other core counts for the schedule bound; keep going past broken files
@@ -180,8 +180,9 @@ hand-made DAGs, a 30k-gate chain and three public Aralia models.
   after pass-through removal only. Module counts after compilation differ:
   - the legacy preprocessor (`benchmarks/compiler.csv`, C2 and above)
     normalises, coalesces and decomposes gates, and synthesises sub-modules by
-    grouping modular arguments. On Aralia its counts are mostly higher; das9601
-    goes the other way (28 here, 1 at C2).
+    grouping modular arguments. On Aralia its counts are mostly higher. das9601
+    (28 here) has 37 at C2 with `--no-kn` (`req_no_kn=1`, the benchmark
+    manifest's setting) but 1 without it.
   - At C0 and C1 the legacy preprocessor does not run module detection.
   - #213 asks for the census on the compiled `ir::pc` graph. That needs this
     detection run inside the compiler; the raw-graph numbers size the question
@@ -275,9 +276,11 @@ whatever the process printed after the display finished; when it is many times
 taller than a display frame it is reported as `final frame` and excluded from
 the drift totals.
 
-Measurements were used to characterise `scram-cli --watch`: at 120x40 the six
-bar lines are 120–126 cells wide, so three to four of them wrap, and the block
-drifts roughly four rows per refresh; at 160x40 nothing wraps and the
+Measured on `scram-cli` 0.18.6
+(`input/Aralia/chinese.xml --probability --watch`,
+[#205](https://github.com/fuzzybit-org/fuzzybits/issues/205)): at 120x40 the
+six bar lines are 120–126 cells wide, so three to four of them wrap, and the
+block drifts roughly four rows per refresh; at 160x40 nothing wraps and the
 steady-state drift is zero.
 
 ### Library use
@@ -290,11 +293,9 @@ import sys
 sys.path.insert(0, "scripts/analysis")
 import terminal_capture as tc
 
-transcript = tc.load_typescript("cap.typescript")
+transcript = tc.load_typescript("/tmp/cap/watch-120x40.typescript")
 snapshots = tc.screens_at(transcript, cols=120, rows=40, at=[1.0])
-refreshes = tc.split_refreshes(transcript, cols=120)
-print(tc.max_line_width(refreshes), tc.drift_per_refresh(refreshes, 120))
-report = tc.analyse(transcript, cols=120, rows=40)
+print(tc.max_line_width(transcript, 120), tc.drift_per_refresh(transcript, 120))
 ```
 
 `load_typescript`, `screens_at`, `max_line_width` and `drift_per_refresh` are

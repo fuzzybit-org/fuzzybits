@@ -1,14 +1,14 @@
-"""Reference-only CAFTA/FTREX ``.ftp`` project parser (#179).
+"""Reference-only CAFTA ``.ftp`` project parser (#179).
 
 This is **not** the product reader (``src/io/ftp``, #180). It exists so that
 reference values never depend on fuzzybits code (#159), and it is kept small
 enough to audit by eye. A project is an ordered set of files read as one model;
 sections do not continue from one file into the next.
 
-Line rules (``src/io/ftp/schema/ftrex_ftp.g4`` plus the conventions it leaves
-implicit). Where FTREX 2.0 and ZEBRA 1.0b reject a file, or skip a line and
-assume p = 1 for the events it would define, this parser reports an error
-(#191):
+Line rules (the FTP grammar, ``docs/ftp-input.md#grammar``, as this parser
+applies it). Where the established readings of the format reject a file, or
+skip a line and assume p = 1 for the events it would define, this parser
+reports an error (#191):
 
 - Tokens are separated by blanks (space, tab and every other control byte);
   ``;`` starts a comment that runs to the end of the line, except in header

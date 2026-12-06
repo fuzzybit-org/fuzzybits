@@ -377,8 +377,8 @@ def acquire_lock(
     """Take an exclusive ``flock`` on ``path``. Local when ``host`` is empty; else over ssh.
 
     CI jobs run on the GPU host itself (``--docker-context default``) and
-    lock ``/tmp/gpu-lock-xerxes-{0,1}`` locally, so they interlock with
-    anyone running ``flock /tmp/gpu-lock-xerxes-N …`` by hand. The kernel
+    lock the target's ``/tmp/gpu-lock-<host>-N`` locally, so they interlock
+    with anyone holding it by hand (docs/ci-toolchain.md#gpu-hosts). The kernel
     drops the lock when the holder exits, so a cancelled job cannot leave
     it held. Retry when the lock is held; do not steal it.
     """
@@ -426,7 +426,7 @@ def wait_for_idle(
     Exclusive GPUs (``shared_device=False``) raise ``GuardError`` if compute
     apps stay present. Shared GPUs (targets with ``shared_device``) record foreign processes
     and return immediately — they never refuse or skip because of them. Host
-    loadavg is ignored for GPU jobs (sibling GPU / Tdarr / Plex on xerxes).
+    loadavg is ignored for GPU jobs: GPU hosts run other CPU work (docs/benchmarks.md#hosts).
     """
     last: dict[str, Any] = {}
     nproc = host_nproc(context)
@@ -448,7 +448,7 @@ def wait_for_idle(
             snapshot.update(device_occupancy(context, gpus=gpus, amd=amd))
             snapshot["foreign_load"] = format_foreign_load(snapshot)
             # NVML reports containerized processes as process_name "[Not Found]".
-            # Those are live occupants (e.g. the live/dev server on xerxes GPU 0).
+            # Those are live occupants (co-tenants: docs/ci-toolchain.md#gpu-hosts).
             busy_gpu = bool(snapshot.get("compute_apps")) and not shared_device
         last = snapshot
         if shared_device or (not busy_cpu and not busy_gpu):
