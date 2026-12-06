@@ -26,10 +26,10 @@
 #include "mc/core/direct_eval.h"
 
 /// ---------------------------------------------------------------------------
-///  Stub specialization of ImportanceAnalyzer for Monte-Carlo DirectEval path.
-///  This merely wires the class into the existing template dispatch so that the
-///  RiskAnalysis -> ImportanceAnalysis call chain compiles.  Full logic will be
-///  added later.
+///  ImportanceAnalyzer's specialization for the Monte-Carlo DirectEval path is a
+///  stub, in importance_analysis.h. It merely wires the class into the existing
+///  template dispatch so that the RiskAnalysis -> ImportanceAnalysis call chain
+///  compiles.
 /// ---------------------------------------------------------------------------
 
 namespace scram::core {} // namespace scram::core

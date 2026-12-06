@@ -146,27 +146,22 @@ inline void wait_sycl_queue(sycl::queue &queue) {
  * - Execution scheduling and synchronization
  * - Tally computation with confidence intervals
  *
- * @tparam bitpack_t_ Integer type for bit packing operations (default: std::uint64_t)
- * @tparam prob_t_ Floating-point type for probability calculations (default: std::double_t)
- * @tparam size_t_ Integer type for size and indexing (default: std::uint32_t)
+ * @tparam bitpack_t_ Integer type for bit packing operations (every entry point uses std::uint64_t)
+ * @tparam prob_t_ Floating-point type for probability calculations
+ * @tparam size_t_ Integer type for size and indexing
  *
  * @example Basic usage:
  * @code
- * // Create a layer manager for a pdag
- * fuzzybits::mc::executor::layer_manager<> manager(pdag, 1024, 16);
+ * // A layer manager over a pdag that tallies the nodes in to_tally (stats::TallyNodeMap)
+ * layer_manager<std::uint64_t, std::double_t, std::uint32_t> manager(&pdag, num_trials, to_tally, trials_per_pass);
  *
- * // Submit all computations and wait for completion
- * manager.submit_all().wait_and_throw();
- *
- * // Get tally results for a specific event
- * auto tally_result = manager.tally(event_index, 1000);
- * std::cout << "Probability: " << tally_result.mean << " ± " << tally_result.std_err << std::endl;
+ * // Run one pass, wait for it, and read one node's estimate over the passes so far
+ * const event::tally_estimate estimate = manager.single_pass_and_tally(node_index);
+ * std::cout << "Probability: " << estimate.mean << " ± " << estimate.std_err << std::endl;
  * @endcode
  *
  * @note This class requires SYCL-compatible hardware and runtime
- * @warning The class manages GPU memory and should be used with proper exception handling
- *
- * @since Version 1.0
+ * @warning The class manages device memory and should be used with proper exception handling
  */
 template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_manager {
 
@@ -248,9 +243,9 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_m
     layer_manager(compat::pdag *pdag, size_t_ num_trials, const stats::TallyNodeMap &to_tally, std::size_t requested_trials_per_pass, prng::stream stream = {});
 
     /**
-     * @brief Submits all queued computations to the SYCL device
+     * @brief Submits one pass: every built kernel, in order
      *
-     * @details Submits all built kernels to the SYCL queue for execution. Returns
+     * @details Submits the pass's kernels to the SYCL queue for execution. Returns
      * the SYCL queue object that can be used for synchronization and error checking.
      * This method does not block; use wait_and_throw() on the returned queue for
      * synchronous execution.
@@ -262,11 +257,7 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_m
      *
      * @example
      * @code
-     * // Submit and wait for completion
-     * manager.submit_all().wait_and_throw();
-     *
-     * // Submit asynchronously
-     * auto queue = manager.single_pass();
+     * sycl::queue queue = manager.single_pass();
      * // Do other work...
      * queue.wait_and_throw();
      * @endcode
@@ -286,35 +277,23 @@ template <typename bitpack_t_, typename prob_t_, typename size_t_> class layer_m
     [[nodiscard]] const prng::stream &stream() const noexcept { return stream_; }
 
     /**
-     * @brief Computes tally statistics for a specific event
+     * @brief Runs one pass, waits for it, and returns one node's tally estimate
      *
-     * @details Performs Monte Carlo sampling to compute probability statistics for
-     * the specified event, including mean probability, standard error, and confidence
-     * intervals. The computation is repeated for the specified count to improve accuracy.
+     * @details Submits one pass (single_pass()), waits for the queue, and estimates the node's
+     * probability from its tally over every pass submitted so far (total_bits() trials).
      *
-     * @param evt_idx Index of the event to compute tally for
-     * @param count Number of tally computations to perform
+     * @param evt_idx PDAG index of a tallied node
      *
-     * @return tally_event structure containing computed statistics
-     * @retval tally_event::mean Mean probability estimate
-     * @retval tally_event::std_err Standard error of the estimate
-     * @retval tally_event::ci[0] 5th percentile confidence bound
-     * @retval tally_event::ci[1] 95th percentile confidence bound
-     * @retval tally_event::num_one_bits Number of positive outcomes
+     * @return the estimate (event::tally_estimate): num_one_bits, total_bits, mean, std_err, and
+     * ci = [lower 95 %, upper 95 %, lower 99 %, upper 99 %]
      *
-     * @note This method blocks until all computations complete
-     * @throws std::out_of_range if the event has no tally
+     * @note This method blocks until the pass completes
+     * @throws std::out_of_range if the node has no tally
      *
      * @example
      * @code
-     * // Compute tally for event 42
-     * auto result = manager.tally(42);
-     *
-     * if (result.mean > 0.0) {
-     *     std::cout << "Event 42 probability: " << result.mean
-     *               << " ± " << result.std_err << std::endl;
-     *     std::cout << "95% CI: [" << result.ci[0] << ", " << result.ci[1] << "]" << std::endl;
-     * }
+     * const event::tally_estimate result = manager.single_pass_and_tally(42);
+     * std::cout << result.mean << " ± " << result.std_err << ", 95% CI [" << result.ci[0] << ", " << result.ci[1] << "]\n";
      * @endcode
      */
     event::tally_estimate single_pass_and_tally(index_t_ evt_idx);

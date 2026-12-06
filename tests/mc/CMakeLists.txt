@@ -166,7 +166,7 @@ set_tests_properties(mc.executor_builder PROPERTIES
   TIMEOUT ${MC_TEST_TIMEOUT}
 )
 
-# The random stream's plumbing through queue::layer_manager: a one-event pcfb model, reconstructed by the runtime and
+# The random stream's plumbing through executor::layer_manager: a one-event pcfb model, reconstructed by the runtime and
 # sampled over three passes with a seed and device that are not the defaults; its exact tally counts must equal the
 # host reference (prng/bernoulli/sample.h) for pass p at bitpacks [p*B, (p + 1)*B) of that stream.
 add_executable(mc_layer_manager_stream_tests layer_manager_stream_tests.cc)
