@@ -195,7 +195,7 @@ void gather_all_nodes(const std::shared_ptr<scram::core::Gate> &gate, std::vecto
     }
 }
 
-/// Layered toposort matching `layer_manager::layered_toposort` (host-only; no SYCL).
+/// Layered toposort by pdag::LayeredTopologicalOrder (host-only; no SYCL): per layer, Variables by index, then gates by connective and index.
 void layered_toposort(scram::core::Pdag *pdag, std::vector<std::shared_ptr<scram::core::Node>> &nodes,
                       std::unordered_map<int, std::shared_ptr<scram::core::Node>> &nodes_by_index,
                       std::vector<std::vector<std::shared_ptr<scram::core::Node>>> &nodes_by_layer) {

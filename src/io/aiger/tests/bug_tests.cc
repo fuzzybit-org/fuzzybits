@@ -2,9 +2,10 @@
 // on develop until its issue is fixed; the fixtures are in input/bugs/aiger/. Cases tagged [crash]
 // terminate the process today and run as their own ctest entry. This executable is labelled `bug`.
 //
-// AIGER rules cited from src/io/aiger/schema/format.md (the AIGER format description): the ASCII AND gates "can be
-// in any order"; the symbol table holds `i<pos>`, `l<pos>` and `o<pos>` entries with `pos` below the
-// count of that kind and at most one symbol per position; the comment section starts with a line `c`.
+// AIGER rules cited from the AIGER format, https://fmv.jku.at/aiger/FORMAT: in an ASCII file "the order of the
+// literals and the definitions of the AND gates is irrelevant"; the symbol table holds `i<pos>`, `l<pos>` and
+// `o<pos>` entries with `pos` below the count of that kind and at most one symbol per position; the comment section
+// starts with a line `c`.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -88,8 +89,8 @@ TEST_CASE("AIGER reader reports a truncated body once", "[bug][aiger][issue-297]
     CHECK(errorCount(result.diagnostics()) <= 2);
 }
 
-// A file with CRLF line ends is not AIGER (src/io/aiger/schema/format.md): "The header line ends with a new
-// line character immediately after the last digit of the number of ands", a symbol is "an arbitrary ASCII
+// A file with CRLF line ends is not AIGER (the AIGER format, https://fmv.jku.at/aiger/FORMAT): "The header line ends
+// with a new line character immediately after the last digit of the number of ands", a symbol is "an arbitrary ASCII
 // string of printable characters excluding the new line character" (CR is not printable), and the comment
 // section "starts with a 'c' character followed by a new line". Both fixtures are therefore malformed at
 // their first line and must be refused with an error, for the same reason.

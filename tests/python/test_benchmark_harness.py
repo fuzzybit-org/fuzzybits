@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from benchmarks.harness.dockerutil import pin_ref, stage_file  # noqa: E402
+from benchmarks.harness.guards import GuardError, require_device  # noqa: E402
 from benchmarks.harness.inject import (  # noqa: E402
     calibrated_trials,
     choose_pass_counts,
@@ -271,3 +272,19 @@ def test_nsys_parser_kernel_summary():
     parsed = parse_nsys(sample)
     assert abs(parsed["basic_event_ms"] - 48.337) < 0.01
     assert parsed["total_gpu_kernel_ms"] > 50.0
+
+
+def test_require_device_refuses_an_index_that_selects_another_gpu():
+    # docker --gpus device=N names an nvidia-smi index; when the host's GPUs change, it selects another GPU.
+    snapshot = {"gpu": {"index": "0", "name": "NVIDIA GeForce RTX 3070"}}
+    require_device(snapshot, "NVIDIA GeForce RTX 3070")
+    try:
+        require_device(snapshot, "Tesla V100S-PCIE-32GB")
+    except GuardError as exc:
+        assert "Tesla V100S-PCIE-32GB" in str(exc) and "RTX 3070" in str(exc)
+    else:
+        raise AssertionError("require_device accepted the wrong GPU")
+    # Without a reading (nvidia-smi failed) or an expected name, there is nothing to compare.
+    require_device({}, "Tesla V100S-PCIE-32GB")
+    require_device({"gpu": {}}, "Tesla V100S-PCIE-32GB")
+    require_device(snapshot, None)

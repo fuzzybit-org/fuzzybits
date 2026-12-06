@@ -377,8 +377,8 @@ def acquire_lock(
     """Take an exclusive ``flock`` on ``path``. Local when ``host`` is empty; else over ssh.
 
     CI jobs run on the GPU host itself (``--docker-context default``) and
-    lock ``/tmp/gpu-lock-xerxes-{0,1}`` locally, so they interlock with
-    anyone running ``flock /tmp/gpu-lock-xerxes-N …`` by hand. The kernel
+    lock the target's ``/tmp/gpu-lock-<host>-N`` locally, so they interlock
+    with anyone holding it by hand (docs/ci-toolchain.md#gpu-hosts). The kernel
     drops the lock when the holder exits, so a cancelled job cannot leave
     it held. Retry when the lock is held; do not steal it.
     """
@@ -424,9 +424,9 @@ def wait_for_idle(
     """Return a snapshot of load (and GPU occupancy; ``amd`` reads KFD instead of NVML).
 
     Exclusive GPUs (``shared_device=False``) raise ``GuardError`` if compute
-    apps stay present. Shared GPUs (rtx3070, rtx5060ti) record foreign processes and
-    return immediately — they never refuse or skip because of them. Host
-    loadavg is ignored for GPU jobs (sibling GPU / Tdarr / Plex on xerxes).
+    apps stay present. Shared GPUs (targets with ``shared_device``) record foreign processes
+    and return immediately — they never refuse or skip because of them. Host
+    loadavg is ignored for GPU jobs: GPU hosts run other CPU work (docs/benchmarks.md#hosts).
     """
     last: dict[str, Any] = {}
     nproc = host_nproc(context)
@@ -448,7 +448,7 @@ def wait_for_idle(
             snapshot.update(device_occupancy(context, gpus=gpus, amd=amd))
             snapshot["foreign_load"] = format_foreign_load(snapshot)
             # NVML reports containerized processes as process_name "[Not Found]".
-            # Those are live occupants (e.g. /app/parakeet on xerxes GPU 1).
+            # Those are live occupants (co-tenants: docs/ci-toolchain.md#gpu-hosts).
             busy_gpu = bool(snapshot.get("compute_apps")) and not shared_device
         last = snapshot
         if shared_device or (not busy_cpu and not busy_gpu):
@@ -458,6 +458,21 @@ def wait_for_idle(
             time.sleep(retry_s)
     last["idle"] = False
     raise GuardError(f"host not idle after {retries} retries: {last}")
+
+
+def require_device(snapshot: Mapping[str, Any], expected: str | None) -> None:
+    """Raise ``GuardError`` unless the NVIDIA GPU ``snapshot`` read is ``expected`` (a target's ``device``).
+
+    ``docker --gpus device=N`` names an nvidia-smi index, and indices move when a host's GPUs change: a target pinned
+    to one would run on, and label its results with, whatever GPU took that index. A snapshot without a GPU name
+    (nvidia-smi failed) is not checked. AMD snapshots name a render node, so callers check NVIDIA targets only.
+    """
+    name = (snapshot.get("gpu") or {}).get("name")
+    if expected and name and name != expected:
+        raise GuardError(
+            f"--gpus selects {name!r}, not the target's {expected!r}: "
+            "update docs/ci-toolchain.md#gpu-hosts and the files it names"
+        )
 
 
 def snapshot_load(context: str | None, gpus: str | None = None, *, amd: bool = False) -> dict[str, Any]:

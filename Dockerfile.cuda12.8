@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.10.0
 #
-# CUDA-only AdaptiveCpp SMCP (clang CUDA) build of mcSCRAM.
+# CUDA-only AdaptiveCpp SMCP (clang CUDA) build of fuzzybits.
 # Ahead-of-time SASS + optional embedded PTX, selectable per architecture.
 #
 # AdaptiveCpp CUDA SMCP (v25.10 / develop) does NOT expose --cuda-include-ptx.
@@ -25,14 +25,14 @@
 # Nsight >= 2026.x needs driver >= 595 (CUDA 13.2); on driver 580 it fails
 # with CUPTI_ERROR_NOT_INITIALIZED. See docs/cuda-builds.md.
 #
-# ARG defaults match toolchain.env (#29 / #59): AdaptiveCpp v25.10.0, clang 20,
-# CUDA 12.8.1. cuda-sm70 uses ACPP_COMPILER_FEATURE_PROFILE_CUDA_SM70=minimal.
-# Source toolchain.env and pass --build-arg ACPP_REF / CLANG_VERSION / CUDA_*
-# rather than forking those versions here.
+# ARG defaults match toolchain.env (#29 / #59). Source toolchain.env and pass
+# --build-arg ACPP_REF / CLANG_VERSION / CUDA_* rather than forking those
+# versions here.
 #
-# CI toolchain images (#33): docker/toolchain.Dockerfile copies the
-# base → adaptivecpp-clang recipe with ACPP_COMPILER_FEATURE_PROFILE=full
-# (one image serves cmake --preset generic and cuda-sm70). See docs/ci-toolchain.md.
+# CI toolchain images (#33): docker/toolchain.Dockerfile follows the
+# base → llvm-clang stages, adds ROCm and the HIP backend, and builds AdaptiveCpp
+# with ACPP_COMPILER_FEATURE_PROFILE=full (one image serves every Linux preset).
+# See docs/ci-toolchain.md.
 #
 # Example:
 #   docker --context xerxes build -f Dockerfile.cuda12.8 \

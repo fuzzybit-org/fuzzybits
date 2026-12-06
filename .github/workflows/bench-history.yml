@@ -63,8 +63,8 @@ jobs:
       cancel-in-progress: false
     env:
       TARGET: v100s
-      DOCKER_GPUS: device=0
-      LOCK_PATH: /tmp/gpu-lock-xerxes-0
+      DOCKER_GPUS: device=1
+      LOCK_PATH: /tmp/gpu-lock-xerxes-1
     steps: &measure-steps
       - name: Isolate Docker credentials (self-hosted)
         if: runner.environment == 'self-hosted'
@@ -206,8 +206,8 @@ jobs:
       cancel-in-progress: false
     env:
       TARGET: rtx3070
-      DOCKER_GPUS: device=1
-      LOCK_PATH: /tmp/gpu-lock-xerxes-1
+      DOCKER_GPUS: device=0
+      LOCK_PATH: /tmp/gpu-lock-xerxes-0
     steps: *measure-steps
 
   measure-rtx5060ti:

@@ -14,21 +14,21 @@ These commands need the pinned toolchain on the host. For development, run them 
 toolchain image). macOS Metal is the exception: see
 [macOS local development](#macos-local-development).
 
-Presets require CMake ≥ 3.25 (schema version 6). `cmake_minimum_required` in
-`CMakeLists.txt` stays 3.18.4 for non-preset configure.
+Presets (schema version 6) and `CMakeLists.txt` require CMake ≥ 3.25.
 
 | variant | platform | AdaptiveCpp flow | runtime backends | notes |
 |---|---|---|---|---|
-| **`generic`** (default) | Linux x86_64 (+ aarch64 later) | `generic` (SSCP JIT) | CUDA, OpenMP CPU | covers sm_86 / sm_120 via runtime JIT |
-| **`windows-generic`** | Windows x86_64 | `generic` (SSCP JIT) | CUDA, OpenMP CPU | GitHub-hosted `windows-2025` ([#76](https://github.com/fuzzybit-org/fuzzybits/issues/76)). AdaptiveCpp linked into LLVM. CUDA execution untested until a self-hosted Windows+NVIDIA runner exists. |
+| **`generic`** (default) | Linux x86_64 | `generic` (SSCP JIT) | CUDA, HIP (AMD), OpenMP CPU | covers sm_86 / sm_120 via runtime JIT |
+| **`windows-generic`** | Windows x86_64 | `generic` (SSCP JIT) | CUDA, OpenMP CPU | GitHub-hosted `windows-2025` ([#76](https://github.com/fuzzybit-org/fuzzybits/issues/76)). AdaptiveCpp linked into LLVM. CUDA execution is untested: no CI runner has Windows and an NVIDIA GPU. |
 | **`cuda-sm70`** | Linux x86_64 | `cuda:sm_70` (SMCP, clang CUDA), SASS + PTX | CUDA | Volta-specialised AOT |
 | **`cuda-sm86`** | Linux x86_64 | `cuda:sm_86` (SMCP, clang CUDA), SASS + PTX | CUDA | Ampere consumer AOT (RTX 30xx, A10, A40) |
 | **`cuda-sm120`** | Linux x86_64 | `cuda:sm_120` (SMCP, clang CUDA), SASS + PTX | CUDA | Blackwell consumer AOT (RTX 50xx); needs CUDA ≥ 12.8 |
 | **`metal`** | macOS 26, Apple Silicon | `generic` + Metal backend (experimental) | Metal, OpenMP CPU | hosted `macos-metal` + `macos-wheel` in [macos.yml](../.github/workflows/macos.yml). Device-code gaps: [#30](https://github.com/fuzzybit-org/fuzzybits/issues/30) |
 
-`generic` still runs on sm_86 and sm_120 through runtime JIT (see
-[backend-per-architecture](#backend-per-architecture)); `cuda-sm86` and
-`cuda-sm120` are the AOT alternatives, built and published like `cuda-sm70`.
+`cuda-sm70`, `cuda-sm86` and `cuda-sm120` are AOT alternatives to `generic`;
+all four are published as runtime images ([images.md](images.md#tags)).
+Per-architecture kernel measurements:
+[cuda-builds.md](cuda-builds.md#backend-per-architecture).
 
 There is also a `debug` preset: generic SSCP, `CMAKE_BUILD_TYPE=Debug`,
 `-march=native`, `ACPP_DEBUG_LEVEL=4`.
@@ -48,6 +48,8 @@ invoked directly.
 | `cuda-sm120` | `cuda:sm_120` | `malloc` | Release | ON | same as `cuda-sm70` with `sm_120` |
 | `metal` | `generic` | `malloc` | Release | ON | Darwin-only (Apple Silicon required at run time) |
 | `metal-cpu` | (test preset) | | | | `ctest --preset metal-cpu`: same metal build, `ACPP_VISIBILITY_MASK=omp` |
+| `metal-local` | `generic` | `malloc` | Release | OFF | `metal` against the `.cache/` prefixes that `scripts/dev/macos-dev.sh` builds: `CMAKE_OSX_SYSROOT=$env{SDKROOT}`, `/usr/bin/clang{,++}`, ccache, `OPTIMIZE_FOR_NATIVE=ON` ([macOS local development](#macos-local-development)) |
+| `metal-local-cpu` | (test preset) | | | | `ctest --preset metal-local-cpu`: same metal-local build, `ACPP_VISIBILITY_MASK=omp` |
 | `debug` | `generic` | `malloc` | Debug | ON | `OPTIMIZE_FOR_NATIVE=ON`, `ACPP_DEBUG_LEVEL=4` |
 
 Option names (from `CMakeLists.txt` / `cmake/Find_adaptivecpp.cmake`):
@@ -57,28 +59,32 @@ Option names (from `CMakeLists.txt` / `cmake/Find_adaptivecpp.cmake`):
 | `ACPP_TARGETS` | AdaptiveCpp compilation target (`generic`, `cuda:sm_70`, …) |
 | `MALLOC_TYPE` | `malloc` (default), `tcmalloc`, `jemalloc` |
 | `BUILD_PYTHON_BINDINGS` | native `fuzzybits._native_generic` / `_native_cuda_smNN` extension (`NN` from `ACPP_TARGETS=cuda:sm_NN`) |
-| `BUILD_TESTS` | test suite (ON in CMakeLists; the `add_subdirectory(tests)` block is commented out until [#31](https://github.com/fuzzybit-org/fuzzybits/issues/31)) |
+| `BUILD_TESTING` | test suite (`include(CTest)`, default ON); `BUILD_TESTS` is a deprecated alias, which the Dockerfiles pass |
 | `WITH_PROFILE` | `-pg` instrumentation |
 | `WITH_COVERAGE` | coverage instrumentation |
 | `OPTIMIZE_FOR_NATIVE` | `-march=native` (ON in CMakeLists, **OFF** in portable presets) |
 
-Test presets set `CTEST_NO_TESTS_ACTION=ignore` so `ctest --preset <variant>`
-exits 0 while the global suite is disabled. `#31` re-enables tests without
-changing preset names.
+Test presets set `CTEST_NO_TESTS_ACTION=ignore`; CI passes `--no-tests=error`
+(`scripts/ci/inner-build.sh`).
 
 ## Pinned toolchains
 
-[`toolchain.env`](../toolchain.env) is the single source of truth.
+[`toolchain.env`](../toolchain.env) is the single source of truth: it holds the
+values and the reasons for them. This table names each key and what reads it.
 
-| pin | value | consumer |
-|---|---|---|
-| `ACPP_REF` / `ACPP_COMMIT` | `v25.10.0` / `9f842c701a599107cc6d117d3539f971036363a1` | AdaptiveCpp clone; Docker `ARG ACPP_REF` |
-| `ACPP_REF_WINDOWS` | `9f842c701a599107cc6d117d3539f971036363a1` (same commit as `ACPP_COMMIT`) | Hosted Windows LLVM-in-tree AdaptiveCpp ([#76](https://github.com/fuzzybit-org/fuzzybits/issues/76)) |
-| `LLVM_REF_WINDOWS` | `llvmorg-20.1.8` | llvm-project tag for the Windows in-tree build (X86 + NVPTX) |
-| `CLANG_VERSION` / `LLVM_VERSION` | `20` | `llvm.sh`, `clang-20`, Docker `ARG CLANG_VERSION` |
-| `CUDA_DEVEL_IMAGE` / `CUDA_RUNTIME_IMAGE` | `nvidia/cuda:12.8.1-{devel,runtime}-ubuntu24.04` | Docker `ARG`s |
-| `BOOST_VERSION` | `1.89.0` (≥ `BOOST_MIN_VERSION=1.89`) | `cmake/FindBoost.cmake` FetchContent URL |
-| `METAL_CPP_VERSION` / `ACPP_REF_METAL` | `release/metal-cpp_macOS26_iOS26` / `96c7d17a9d029a5660ac06d7519b3763e9823ab6` | [#30](https://github.com/fuzzybit-org/fuzzybits/issues/30) — AdaptiveCpp Metal (`WITH_METAL_BACKEND`) landed after v25.10.0 (upstream `94e1749`); no tagged AdaptiveCpp release yet. metal-cpp tag is AdaptiveCpp's FetchContent default |
+| pin | consumer |
+|---|---|
+| `ACPP_REPO` / `ACPP_REF` / `ACPP_COMMIT` | AdaptiveCpp clone; Docker `ARG ACPP_REPO` / `ACPP_REF`; `ACPP_COMMIT` labels the images |
+| `ACPP_REF_WINDOWS` / `LLVM_REF_WINDOWS` | AdaptiveCpp commit and llvm-project tag of the hosted Windows LLVM-in-tree build ([#76](https://github.com/fuzzybit-org/fuzzybits/issues/76)) |
+| `NINJA_VERSION_WINDOWS` / `NINJA_SHA256_WINDOWS` | Ninja download in [`.github/actions/windows-toolchain`](../.github/actions/windows-toolchain/action.yml) |
+| `CLANG_VERSION` / `LLVM_VERSION` | `llvm.sh`, `clang-<CLANG_VERSION>`, Docker `ARG CLANG_VERSION`; macOS and Windows cache keys |
+| `CUDA_VERSION` | Windows CUDA toolkit; runtime image label `dev.fuzzybits.cuda.version` |
+| `CUDA_DEVEL_IMAGE` / `CUDA_RUNTIME_IMAGE` | Docker `ARG`s |
+| `ROCM_VERSION` | ROCm apt repository in `docker/toolchain.Dockerfile` |
+| `ACPP_COMPILER_FEATURE_PROFILE` | AdaptiveCpp feature profile of the toolchain image |
+| `BOOST_VERSION` / `BOOST_URL` / `BOOST_SHA256` | `cmake/FindBoost.cmake` (exact version of a CMake-package Boost); the Boost built into the toolchain image and the macOS prefix |
+| `BOOST_MIN_VERSION` | nothing enforces it (CMake prints it): the floor for a Boost bump ([How to bump pins](ci-toolchain.md#how-to-bump-pins)) |
+| `METAL_CPP_VERSION` / `ACPP_REF_METAL` | macOS AdaptiveCpp with the Metal backend (`WITH_METAL_BACKEND`) and its metal-cpp headers ([#30](https://github.com/fuzzybit-org/fuzzybits/issues/30)) |
 
 CMake loads the file via `cmake/ToolchainPins.cmake` (`FUZZYBITS_PIN_<KEY>`).
 Shell: `set -a && . ./toolchain.env && set +a`. Docker/CI: pass matching keys
@@ -92,115 +98,56 @@ library and Python-module builds: tcmalloc (and typical jemalloc
 pip-installed extension is `dlopen`'d by an already-running `python`, so
 `LD_PRELOAD` cannot apply.
 
-CLI container images may still use tcmalloc by configuring
+CLI container images may use tcmalloc by configuring
 `-DMALLOC_TYPE=tcmalloc` **and** setting `LD_PRELOAD` on the image
-`ENTRYPOINT` (current `Dockerfile.cuda12.8` `scramruntime` does this). Do
-not ship that combination in wheels.
+`ENTRYPOINT` (`Dockerfile.cuda12.8` `scramruntime` does this). Do not ship
+that combination in wheels.
 
 CMake warns if `BUILD_PYTHON_BINDINGS=ON` and `MALLOC_TYPE=tcmalloc`.
 
 ## AdaptiveCpp configure recipe per variant
 
-These flags are for **building AdaptiveCpp**, not fuzzybits. fuzzybits then
-uses `cmake --preset <variant>` against that install.
+These are for **building AdaptiveCpp**, not fuzzybits. fuzzybits then uses
+`cmake --preset <variant>` against that install. The recipes are the files
+linked below; this section keeps the constraints behind them.
 
 ### `generic`
 
-SSCP JIT needs the full compiler feature profile (minimal disables SSCP):
+CI builds it in the `adaptivecpp-clang` stage of
+[`docker/toolchain.Dockerfile`](../docker/toolchain.Dockerfile) (`full`
+profile; CUDA, HIP and OpenMP; `minimal` cannot compile `generic`).
 
-```bash
-cmake -S AdaptiveCpp -B AdaptiveCpp/build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX=/usr/local \
-  -DCMAKE_C_COMPILER=clang-20 \
-  -DCMAKE_CXX_COMPILER=clang++-20 \
-  -DCLANG_EXECUTABLE_PATH="$(command -v clang++-20)" \
-  -DLLVM_DIR=/usr/lib/llvm-20/cmake \
-  -DCUDA_TOOLKIT_ROOT_DIR=/usr/local/cuda \
-  -DWITH_CUDA_BACKEND=ON \
-  -DWITH_OPENCL_BACKEND=OFF \
-  -DWITH_ROCM_BACKEND=OFF \
-  -DWITH_LEVEL_ZERO_BACKEND=OFF \
-  -DACPP_COMPILER_FEATURE_PROFILE=full
-```
+### `cuda-sm70`, `cuda-sm86`, `cuda-sm120`
 
-OpenMP (`WITH_CPU_BACKEND`) is always on; it is the required CPU fallback.
-`ACPP_TARGETS=generic` at fuzzybits configure time.
-
-### `cuda-sm70`
-
-clang CUDA SMCP (integrated-multipass), Volta AOT. SSCP is optional; a
-slimmer AdaptiveCpp uses `minimal`:
-
-```bash
-cmake -S AdaptiveCpp -B AdaptiveCpp/build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX=/usr/local \
-  -DCMAKE_C_COMPILER=clang-20 \
-  -DCMAKE_CXX_COMPILER=clang++-20 \
-  -DCLANG_EXECUTABLE_PATH="$(command -v clang++-20)" \
-  -DLLVM_DIR=/usr/lib/llvm-20/cmake \
-  -DCUDA_TOOLKIT_ROOT_DIR=/usr/local/cuda \
-  -DWITH_CUDA_BACKEND=ON \
-  -DWITH_OPENCL_BACKEND=OFF \
-  -DWITH_ROCM_BACKEND=OFF \
-  -DWITH_LEVEL_ZERO_BACKEND=OFF \
-  -DACPP_COMPILER_FEATURE_PROFILE=minimal
-```
-
-fuzzybits: `ACPP_TARGETS=cuda:sm_70`. The preset also forwards
-`--cuda-include-ptx=sm_70` so the fatbin carries SASS + PTX ISA 8.7 (clang 20
-never emits PTX 8.8). A `full`-profile AdaptiveCpp can still compile this
-preset; `minimal` cannot compile `generic`.
+clang CUDA SMCP (integrated-multipass) AOT, one architecture per preset. CI
+builds them on the same toolchain image as `generic`. `Dockerfile.cuda12.8`
+builds the same targets against a slimmer `minimal`-profile AdaptiveCpp
+([cuda-builds.md](cuda-builds.md)); `minimal` compiles SMCP but not `generic`.
+Each preset forwards `--cuda-include-ptx=sm_NN`, so the fatbin carries SASS and
+PTX ([`CUDA_EMBED_PTX`](cuda-builds.md#cuda_embed_ptx)).
 
 ### `metal`
 
-macOS 26, Apple Silicon only. Homebrew `llvm@20` (AArch64 target) is enough
-for the GitHub-hosted attempt; AdaptiveCpp docs still recommend a 2-stage LLVM
-build for a fully working generic SSCP compiler. Pins:
-`ACPP_REF_METAL=96c7d17a9d029a5660ac06d7519b3763e9823ab6` (develop SHA after
-upstream `94e1749`; no Metal-capable tagged release yet),
-`METAL_CPP_VERSION=release/metal-cpp_macOS26_iOS26` (AdaptiveCpp's metal-cpp
-FetchContent `GIT_TAG` when `Metal/Metal.hpp` is absent). Hosted CI lives in
+macOS 26, Apple Silicon only.
+[`scripts/ci/macos-acpp-build.sh`](../scripts/ci/macos-acpp-build.sh) builds
+AdaptiveCpp at `ACPP_REF_METAL`, a development commit with the Metal backend,
+with `WITH_METAL_BACKEND=ON` and the `full` profile;
+[`scripts/ci/macos-metal-cpp-fetch.sh`](../scripts/ci/macos-metal-cpp-fetch.sh)
+supplies the metal-cpp headers at `METAL_CPP_VERSION`. AppleClang is the
+AdaptiveCpp *host* compiler and Homebrew `llvm@20` is `CLANG_EXECUTABLE_PATH`
+(as in upstream's `macos-metal.yml`); `ACPP_LLD_PATH` is Homebrew's
+`ld64.lld` and OpenMP is Homebrew `libomp`. AdaptiveCpp's docs recommend a
+2-stage LLVM build for a fully working generic SSCP compiler; Homebrew
+`llvm@20` is enough for the hosted jobs. Hosted CI lives in
 [`.github/workflows/macos.yml`](../.github/workflows/macos.yml) (`macos-26`
-arm64): `macos-metal` (native ctest) and `macos-wheel` (`macosx_*_arm64`
-wheels, artifact-only; CPython 3.12 on PRs, 3.12–3.15 from release.yml).
-Device-code gaps (no `double`, emulated 64-bit atomics) stay on
-[#30](https://github.com/fuzzybit-org/fuzzybits/issues/30). The wheel
-job is **not** a required check; publishing is [#36](https://github.com/fuzzybit-org/fuzzybits/issues/36).
+arm64): `macos-metal` (native ctest) and `macos-wheel` (`macosx_*_arm64` wheels
+for every CPython in `scripts/ci/python-versions`). Device-code gaps (no
+`double`, emulated 64-bit atomics) stay on
+[#30](https://github.com/fuzzybit-org/fuzzybits/issues/30). The wheel job is not
+a required check; release.yml publishes its wheels ([releasing.md](releasing.md)).
 
-```bash
-# llvm@20 / lld@20 / libomp from Homebrew. AppleClang is the AdaptiveCpp
-# *host* compiler; LLVM 20 is CLANG_EXECUTABLE_PATH (matches upstream
-# macos-metal.yml).
-LLVM_PREFIX="$(brew --prefix llvm@20)"
-LLD_PREFIX="$(brew --prefix lld@20)"
-OMP_PREFIX="$(brew --prefix libomp)"
-
-cmake -S AdaptiveCpp -B AdaptiveCpp/build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_COMPILER=/usr/bin/clang \
-  -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
-  -DCLANG_EXECUTABLE_PATH="${LLVM_PREFIX}/bin/clang++" \
-  -DLLVM_DIR="${LLVM_PREFIX}/lib/cmake/llvm" \
-  -DCMAKE_OSX_SYSROOT="$(xcrun --show-sdk-path)" \
-  -DCMAKE_INSTALL_PREFIX=/your/install/path \
-  -DACPP_COMPILER_FEATURE_PROFILE=full \
-  -DWITH_METAL_BACKEND=ON \
-  -DWITH_OPENCL_BACKEND=OFF \
-  -DWITH_CUDA_BACKEND=OFF \
-  -DWITH_ROCM_BACKEND=OFF \
-  -DWITH_LEVEL_ZERO_BACKEND=OFF \
-  -DACPP_LLD_PATH="${LLD_PREFIX}/bin/ld64.lld" \
-  -DMETAL_INCLUDE_DIR=/path/to/metal-cpp \
-  -DSEQUENTIAL_LINK_LINE="${OMP_PREFIX}/lib/libomp.dylib" \
-  "-DOMP_LINK_LINE=-fopenmp ${OMP_PREFIX}/lib/libomp.dylib -L${OMP_PREFIX}/lib/" \
-  "-DOMP_CXX_FLAGS=-fopenmp -D_ENABLE_EXTENDED_ALIGNED_STORAGE -I${OMP_PREFIX}/include"
-```
-
-If `METAL_INCLUDE_DIR` is omitted, AdaptiveCpp FetchContent-clones
-`apple/metal-cpp` at `METAL_CPP_VERSION`. fuzzybits: `ACPP_TARGETS=generic`
-(Metal is an SSCP runtime backend, not an AOT `--acpp-targets` value).
+fuzzybits: `ACPP_TARGETS=generic` (Metal is an SSCP runtime backend, not an
+AOT `--acpp-targets` value).
 
 CPU tests on a metal build: `ctest --preset metal-cpu` (`ACPP_VISIBILITY_MASK=omp`).
 Metal device tests: `ctest --preset metal` (or `ctest -L mc` with
@@ -250,10 +197,11 @@ later `<cfloat>`, so SYCL TUs (compiled by clang 20 via `acpp`) fail in
 Boost.Math's `<boost/cstdfloat.hpp>`. Homebrew clang ignores `SDKROOT` (its
 `etc/clang/*.cfg` pins `-isysroot`), so the `-isysroot` that CMake emits from
 `CMAKE_OSX_SYSROOT` is what makes this work. The `metal-local` preset sets that
-from `$env{SDKROOT}`. Command Line Tools for macOS 27 still ships
+from `$env{SDKROOT}`. Command Line Tools for macOS 27 also ship
 `MacOSX26.sdk`; `doctor` fails if no 26.x SDK is available. `bootstrap` also
-exports `MACOSX_DEPLOYMENT_TARGET` (26.0 arm64, 15.0 x86_64, matching the
-wheel jobs), so prebuilt Boost/AdaptiveCpp objects link into wheels cleanly.
+exports `MACOSX_DEPLOYMENT_TARGET=26.0` unless it is already set, on arm64 and
+x86_64 alike, so prebuilt Boost/AdaptiveCpp objects match local wheels; the
+hosted Intel wheel job uses 15.0.
 
 The `metal-local` presets point at `${sourceDir}/.cache` directly and pin the
 compilers to `/usr/bin/clang{,++}`: with `llvm@20` on `PATH`, a bare `clang` is
@@ -278,8 +226,8 @@ interpreters; set `PYTHON_VERSIONS` to build fewer locally.
 install names to `@loader_path`; `delocate-wheel --lib-sdir lib
 --no-sanitize-rpaths` copies leftover non-system deps next to `libacpp-rt`
 without flattening `hipSYCL/`. There is no `libmc.dylib`. Artifact names:
-`fuzzybits-cp3XX-macosx_arm64`. Do not publish from this job
-([#36](https://github.com/fuzzybit-org/fuzzybits/issues/36)).
+`fuzzybits-cp3XX-macosx_arm64`. The job only uploads artifacts; release.yml
+publishes them.
 
 Smoke (clean venv on the hosted runner): `import fuzzybits`;
 `list_devices()` shows the paravirtual Metal GPU and the OpenMP host;
@@ -312,10 +260,7 @@ on Windows; AdaptiveCpp must be built *into* LLVM
 I/O is rewritten to `MapViewOfFile` on WIN32 only
 (`cmake/patches/pcfb_windows_mmap.cmake`), applied to a copy of the sources in the build tree, never to the
 `extern/pcfb` submodule; Linux/macOS keep upstream `io.cpp`.
-Pins:
-`ACPP_REF_WINDOWS=9f842c701a599107cc6d117d3539f971036363a1` (same commit as
-`ACPP_COMMIT` / `v25.10.0`), `LLVM_REF_WINDOWS=llvmorg-20.1.8`,
-`CUDA_VERSION=12.8.1`. Hosted CI lives in
+Pins: `ACPP_REF_WINDOWS`, `LLVM_REF_WINDOWS` and `CUDA_VERSION`. Hosted CI lives in
 [`.github/workflows/windows.yml`](../.github/workflows/windows.yml)
 (`windows-2025`), in two jobs that mirror Linux and macOS: `windows-omp`
 builds this preset and runs ctest on the OpenMP backend, and `windows-wheel`
@@ -323,11 +268,12 @@ builds, repairs and smoke-tests a wheel for every CPython in
 [`scripts/ci/python-versions`](../scripts/ci/python-versions). Both share the
 toolchain setup in
 [`.github/actions/windows-toolchain`](../.github/actions/windows-toolchain/action.yml),
-and both are allowed to fail (visible, not gating) until the repository
-variable `WINDOWS_CI_STRICT` is `true`; `release.yml` always runs them
-strictly. A future CUDA or OpenCL test job gets its own name
-(`windows-cuda`, `windows-opencl`). GPU execution is untested: GitHub-hosted runners have no
-NVIDIA device. CUDA kernels need an NVIDIA driver at run time (`nvcuda.dll`
+and both are allowed to fail (visible, not gating) unless the repository
+variable `WINDOWS_CI_STRICT` is `true`. `release.yml` builds only the Windows
+wheels, and only when `RELEASE_INCLUDE_WINDOWS` is `true`
+([releasing.md](releasing.md)); a failure then fails the release. GPU
+execution is untested: GitHub-hosted runners have no NVIDIA device. CUDA
+kernels need an NVIDIA driver at run time (`nvcuda.dll`
 is **not** bundled). Hosted `windows-2025` images flap between MSVC 14.51
 and 14.52; LLVM 20 clang-cl + the 14.52 STL hits `STL1000` (Clang 22
 required), and even with the hatch below, AdaptiveCpp's `std::filesystem` configure check fails. The hatch is `-D_ALLOW_COMPILER_VERSION_MISMATCH` **appended**
@@ -371,33 +317,18 @@ The dumps are uploaded as an artifact with `windows-omp`'s PDBs and binaries.
 Wheel modules carry no PDBs, so `windows-wheel` stacks show fuzzybits frames as
 export plus offset.
 
-```powershell
-# Host compiler: LLVM 20 clang-cl (MSVC ABI + GNU __atomic_* builtins).
-# Product clang is the AdaptiveCpp-linked clang.exe from this install.
-# LLVM 19 clang-cl cannot parse the windows-2025 / VS 2025 STL.
-# MSVC cl.exe cannot compile AdaptiveCpp (missing __atomic_load_n).
-# ACPP_HOST_FORCE_MCPU_TARGET: clang-cl rejects -mcpu=native.
-cmake ../llvm-project/llvm -G Ninja `
-  -DCMAKE_BUILD_TYPE=Release `
-  -DCMAKE_INSTALL_PREFIX=C:/acpp `
-  -DCMAKE_C_COMPILER=clang-cl `
-  -DCMAKE_CXX_COMPILER=clang-cl `
-  -DLLVM_ENABLE_EH=ON `
-  -DLLVM_ENABLE_RTTI=ON `
-  -DLLVM_TARGETS_TO_BUILD="X86;NVPTX" `
-  -DLLVM_ENABLE_PROJECTS="clang;openmp;lld" `
-  -DLLVM_EXTERNAL_PROJECTS=AdaptiveCpp `
-  -DLLVM_EXTERNAL_ADAPTIVECPP_SOURCE_DIR=C:/src/AdaptiveCpp `
-  -DLLVM_ADAPTIVECPP_LINK_INTO_TOOLS=ON `
-  -DACPP_HOST_FORCE_MCPU_TARGET=x86-64 `
-  -DWITH_CUDA_BACKEND=ON `
-  -DWITH_OPENCL_BACKEND=OFF `
-  -DWITH_ROCM_BACKEND=OFF `
-  -DWITH_LEVEL_ZERO_BACKEND=OFF `
-  -DACPP_COMPILER_FEATURE_PROFILE=full `
-  -DCUDA_TOOLKIT_ROOT_DIR="C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8"
-ninja install
-```
+[`.github/actions/windows-toolchain`](../.github/actions/windows-toolchain/action.yml)
+builds the AdaptiveCpp+LLVM install: llvm-project at `LLVM_REF_WINDOWS` (X86
+and NVPTX targets; clang, openmp and lld) with AdaptiveCpp at
+`ACPP_REF_WINDOWS` as an external project linked into its tools, the `full`
+profile and the CUDA backend. The constraints behind its flags:
+
+- the host compiler is LLVM 20 `clang-cl`: AdaptiveCpp needs GNU `__atomic_*`
+  builtins, which MSVC `cl.exe` lacks, and LLVM 19 `clang-cl` cannot parse the
+  `windows-2025` (VS 2025) STL;
+- `ACPP_HOST_FORCE_MCPU_TARGET=x86-64`, because `clang-cl` rejects
+  `-mcpu=native`;
+- the product compiler is the AdaptiveCpp-linked `clang.exe` from that install.
 
 fuzzybits: `cmake --preset windows-generic` then `cmake --build --preset windows-generic`.
 CPU tests: `ctest --preset windows-generic` (`ACPP_VISIBILITY_MASK=omp`).
@@ -416,40 +347,13 @@ exposes every compiled-in backend.
 
 | variant | default mask | device selection | notes |
 |---|---|---|---|
-| `generic` | `cuda` | `CUDA_VISIBLE_DEVICES` for the NVIDIA device; OpenMP host is always present | without a GPU, `acpp-info -l` lists only the OpenMP host device — that is expected |
+| `generic` | `omp` in the test preset; `cuda;hip` in runtime images; `fuzzybits.init()` sets the selected backend | `CUDA_VISIBLE_DEVICES` for the NVIDIA device; OpenMP host is always present | without a GPU, `acpp-info -l` lists only the OpenMP host device — that is expected |
 | `windows-generic` | `omp` on hosted CI | same; `nvcuda.dll` from the NVIDIA driver | GitHub-hosted `windows-2025` has no GPU. The CUDA backend DLL is in the wheel and should skip cleanly if the driver is absent |
 | `cuda-sm70` | `cuda` | `CUDA_VISIBLE_DEVICES`; binary only contains sm_70 SASS (+ embedded PTX) | PTX driver-JIT can run the image on newer archs; sm_70 SASS will not |
-| `metal` | `metal` (device) / `omp` (`metal-cpu` preset) | AdaptiveCpp auto-detects the Apple GPU; `omp` remains the CPU fallback | `metal` is accepted by AdaptiveCpp's backend loader; it is not yet listed in upstream `env_variables.md`. GitHub-hosted `macos-26` exposes a paravirtual GPU (`Mac2`/`Common3`), not `Apple7`. Unset the mask to let auto-detect pick Metal |
+| `metal` | `metal` (device) / `omp` (`metal-cpu` preset) | AdaptiveCpp auto-detects the Apple GPU; `omp` remains the CPU fallback | `metal` is accepted by AdaptiveCpp's backend loader, although upstream `env_variables.md` does not list it. GitHub-hosted `macos-26` exposes a paravirtual GPU (`Mac2`/`Common3`), not `Apple7`. Unset the mask to let auto-detect pick Metal |
 
-Other runtime defaults used by the test presets: `ACPP_DEBUG_LEVEL=0`,
-`ACPP_PERSISTENT_RUNTIME=1`. The runtime images and `fuzzybits.init()` use
-`ACPP_ADAPTIVITY_LEVEL=1` and `ACPP_PERSISTENT_RUNTIME=0`: level 2 keeps
-re-specialising kernels (4–6× slower steady-state runs measured on gfx1012),
-and a persistent runtime adds ~0.5 s to the first run of each launch shape
-(see [`docs/benchmarks.md`](benchmarks.md)).
-
-## Backend-per-architecture
-
-Measurements from [#26](https://github.com/fuzzybit-org/fuzzybits/issues/26)
-(das9201, **ms per 1e9 trials**, `basic_event` kernel; nsys). Lower is better.
-**Bold** is the fastest flow on that GPU.
-
-| GPU | SMCP SASS (AOT) | PTX via driver JIT | generic SSCP |
-|---|---|---|---|
-| V100S sm_70 | **306** | 306 | 369 |
-| RTX 3070 sm_86 | 514 | 553 | **460** |
-| RTX 5060 Ti sm_120 | 441 | **394** | (new SSCP: kernels not measured) |
-
-So:
-
-- **sm_70 (Volta):** SMCP AOT wins (306 vs 369 SSCP). This is the only
-  architecture with a specialised preset (`cuda-sm70`).
-- **sm_86 (Ampere):** generic SSCP is fastest (460 vs 514 SMCP SASS). Stay on
-  `generic`; do not add a `cuda-sm86` preset.
-- **sm_120 (Blackwell):** driver-JIT PTX beats AOT SASS (394 vs 441). Stay on
-  `generic` (SSCP JIT at runtime). A PTX-only SMCP fatbin is a Docker
-  `CUDA_EMBED_PTX=ptx-only` concern, not a CMake preset.
-
-Gate-kernel times and register counts are in #26; they do not change the
-preset split. Docker images, Nsight, and `mcscram-smoke`:
-[docs/cuda-builds.md](cuda-builds.md).
+Other runtime defaults used by the test presets: `ACPP_DEBUG_LEVEL=0` (3 in
+`debug`), `ACPP_PERSISTENT_RUNTIME=1`. Runtime images, docker-compose and the
+benchmark harness set `ACPP_ADAPTIVITY_LEVEL=1`; images and `fuzzybits.init()`
+default `ACPP_PERSISTENT_RUNTIME=0`. Measurements:
+[benchmarks.md](benchmarks.md#ab-mode-what-the-pr-gate-uses).

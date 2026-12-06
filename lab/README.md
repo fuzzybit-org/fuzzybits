@@ -40,6 +40,10 @@ that gets deleted.
 
 ## Build
 
-There is no lab code yet. The first experiment to move in adds `lab/CMakeLists.txt`, included from the top-level
-`CMakeLists.txt` only under `option(FUZZYBITS_LAB "Build lab experiments" OFF)`. It also adds a non-required CI
-job that builds with `-DFUZZYBITS_LAB=ON`, so lab code keeps compiling against `develop` without blocking it.
+Experiments build with their own scripts in the toolchain container (for example
+[`kernels/microbench/build.sh`](kernels/microbench/build.sh)); there is no `FUZZYBITS_LAB` option or lab CI job.
+
+## Experiments
+
+- [kernels](kernels/README.md): tools that measure the Monte Carlo engine's kernels, with their
+  [findings](kernels/FINDINGS.md).

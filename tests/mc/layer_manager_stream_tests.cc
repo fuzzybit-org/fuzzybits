@@ -1,4 +1,4 @@
-// Engine-level test of the random stream's plumbing through queue::layer_manager (src/mc/executor/layer_manager.h): from
+// Engine-level test of the random stream's plumbing through executor::layer_manager (src/mc/executor/layer_manager.h): from
 // the stream given to the constructor and the pass index to the tally counts.
 //
 // The model is one basic event, p = 0.3125, written as a pcfb circuit and reconstructed by the runtime

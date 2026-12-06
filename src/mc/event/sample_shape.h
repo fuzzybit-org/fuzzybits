@@ -5,54 +5,24 @@
 namespace fuzzybits::mc::event {
 /**
  * @struct sample_shape
- * @brief Configuration structure for sampling dimensions and batch processing
+ * @brief The bitpacks a pass samples per node: batch_size × bitpacks_per_batch
  *
- * @details Defines the shape and organization of sample data for parallel processing.
- * This structure encapsulates the batch size and bit-packing configuration used
- * throughout the computation pipeline for consistent memory layout and processing.
- *
- * The sample shape determines how random samples are organized in memory and
- * processed by SYCL kernels. Proper configuration of these parameters is critical
- * for achieving optimal performance on different device architectures.
+ * @details batch_size is 1; bitpacks_per_batch is B, the bitpacks per node per pass, which the sample shaper chooses
+ * (executor/sample_shaper.h).
  *
  * @tparam size_t_ Integer type for size and indexing
- *
- * @note Total bitpacks = batch_size × bitpacks_per_batch
- * @note Batch size should be aligned with device work-group sizes for optimal performance
- *
- * @example
- * @code
- * sample_shape<std::uint32_t> shape;
- * shape.batch_size = 1024;         // Process 1024 samples per batch
- * shape.bitpacks_per_batch = 16;   // Use 16 bitpacks per batch
- *
- * auto total_bitpacks = shape.num_bitpacks();  // Returns 16384
- * @endcode
  */
 template <typename size_t_> struct sample_shape {
-    /// @brief Number of samples processed in each batch
+    /// @brief Batches per pass: 1
     size_t_ batch_size;
 
-    /// @brief Number of bitpacks used per batch for bit-packed storage
+    /// @brief Bitpacks per node per batch: B
     size_t_ bitpacks_per_batch;
 
     /**
-     * @brief Calculates the total number of bitpacks needed
+     * @brief Bitpacks per node per pass
      *
-     * @details Computes the total number of bitpacks required for the configured
-     * batch size and bitpacks per batch. This value is used for memory allocation
-     * and kernel dispatch calculations.
-     *
-     * @return Total number of bitpacks (batch_size × bitpacks_per_batch)
-     *
-     * @note This is a convenience function for memory allocation calculations
-     *
-     * @example
-     * @code
-     * sample_shape<std::uint32_t> shape{1024, 16};
-     * auto total = shape.num_bitpacks();  // Returns 16384
-     * auto buffer = working_set<std::size_t, std::uint64_t>::smart_alloc_device<std::uint64_t>(queue, total);
-     * @endcode
+     * @return batch_size × bitpacks_per_batch: the size of a node's slot in the output arena (event/node.h)
      */
     size_t_ num_bitpacks() const { return batch_size * bitpacks_per_batch; }
 };

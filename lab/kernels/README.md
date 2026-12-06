@@ -51,14 +51,14 @@ image, `LOCK` that GPU's `/tmp/gpu-lock-*` file:
 lab/kernels/microbench/build.sh kernels-lab
 docker exec kernels-lab bash -lc 'cd /lab && ACPP_VISIBILITY_MASK=cuda ./bench --events 122 --bitpacks 131072 --p 0.01 prod bs16 pers16'
 lab/kernels/cardinality/build.sh kernels-lab
-docker exec kernels-lab bash -lc 'cd /lab/cardinality && ACPP_VISIBILITY_MASK=cuda ./bench_gate --reps 15 --variants prod,fixed.bm,blk8.bm --shape and:3 --shape and:64:32' > gate.tsv
-python3 lab/kernels/cardinality/summarize.py gate.tsv
+docker exec kernels-lab bash -lc 'cd /lab/cardinality && ACPP_VISIBILITY_MASK=cuda ./bench_gate --reps 15 --variants prod,fixed.bm,blk8.bm --shape and:3 --shape and:64:32' > /tmp/gate.tsv
+python3 lab/kernels/cardinality/summarize.py /tmp/gate.tsv
 lab/kernels/ab/build_image.sh "$PWD" HOST fuzzybits-runtime:lab-head "$(git rev-parse HEAD^{tree})"
 PYTHONPATH=. FZB_AB_PRELOAD_CUDART=1 python3 lab/kernels/ab/ab_local.py ab --target v100s --metric sample --mode perf \
   --base-image ghcr.io/fuzzybit-org/fuzzybits-runtime:nightly-generic --head-image fuzzybits-runtime:lab-head \
   --base "$(git rev-parse origin/develop)" --head "$(git rev-parse HEAD^{tree})" --rounds 6 --skip-validate \
-  --ids das9201 das9701 nus9601 edf9203 chinese
-python3 lab/kernels/ab/pcfb_ab.py "$PWD" HOST /path/on/host gpu:0 out.json --base BASE_IMAGE --head HEAD_IMAGE \
+  --ids das9201 das9701 nus9601 edf9203 chinese --out /tmp/ab.json
+python3 lab/kernels/ab/pcfb_ab.py "$PWD" HOST /path/on/host gpu:0 /tmp/out.json --base BASE_IMAGE --head HEAD_IMAGE \
   --models a b --trials 67108864 --rounds 6 --pin-cudart
 ```
 

@@ -5,13 +5,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # tools/server
 
-AGPL-3.0-or-later. Imported from `fuzzybit-org/fuzzybits-bench` (`src/server`)
-with history. Compiles OpenPSA/MEF **fault trees** to `.pcfb` (once per
+AGPL-3.0-or-later. Compiles OpenPSA/MEF **fault trees** to `.pcfb` (once per
 source SHA-256s and compile options) and samples the **top event** through
 `fuzzybits.Session`. Wald / GBAS stopping. Event-tree sequences and
 end states are not compiled or sampled ([#92](https://github.com/fuzzybit-org/fuzzybits/issues/92)).
-Set `FUZZYBITS_SERVER_ENGINE=legacy` for the in-memory `run_compile` path.
-The `MCSCRAM_CONVERGENCE_ENGINE=native` `run_probability` fallback is unchanged.
+`FUZZYBITS_SERVER_ENGINE` and `MCSCRAM_CONVERGENCE_ENGINE` select the other
+compile and sampling paths ([Env](#env)).
 
 ## Boundary with the engine
 
@@ -30,7 +29,7 @@ Everything it computes or decides about a model is the engine's, through the `fu
 
 That is the rule in [Where code lives](../../docs/python.md#where-code-lives), and it applies here as it does to
 the `fuzzybits` package. A server feature that needs a new computation adds it to the engine first. Server code
-that does not meet the rule yet is listed in [#301](https://github.com/fuzzybit-org/fuzzybits/issues/301).
+that does not meet the rule is listed in [#301](https://github.com/fuzzybit-org/fuzzybits/issues/301).
 
 ## Run
 
@@ -45,28 +44,23 @@ CLI defaults to `127.0.0.1:8000`. Flags: `--host`, `--port`, `--data-dir`,
 `--cache-dir` (platformdirs), `--backend auto|cuda|hip|omp|metal`,
 `--engine pcfb|legacy`, `--no-ui`, `--open`.
 
-`fzb serve` (the `fzb` of the `fuzzybits` wheel) starts the same server with
-the same flags: it passes its arguments unchanged to
-`fuzzybits_server.app.main(argv, prog="fzb serve")`, so the parser in
-`fuzzybits_server.config` is the only one. Without this package it exits 1 and
-names the install command, and it warns when the installed `fuzzybits-server`
-version differs from `fuzzybits`. The native `fzb` has no `serve`.
+`fzb serve`, in the `fuzzybits` wheel, starts this server with the same flags
+([python.md](../../docs/python.md#cli-fzb-on-the-wheel)).
 
-Compile / sampling endpoints need the native module. The published
-`fuzzybits-server` wheel depends on `fuzzybits==0.18.7`. Until that engine
-wheel is on PyPI ([#36](https://github.com/fuzzybit-org/fuzzybits/issues/36)),
-`uv.lock` resolves it from this checkout's static metadata and CI/Docker skip
-installing it (`uv sync --no-install-package fuzzybits`) so the runtime image
-or a locally built wheel can supply the engine:
+Compile / sampling endpoints need the native module. The `fuzzybits-server`
+wheel depends on `fuzzybits==0.18.7`. `uv.lock` resolves `fuzzybits` from this
+checkout; CI and the image skip installing it
+(`uv sync --no-install-package fuzzybits`), so the engine comes from the
+runtime image or a wheel built from this checkout:
 
 ```bash
 uv pip install ../../dist/fuzzybits-*.whl
 python -c "import fuzzybits; print(fuzzybits.__file__, fuzzybits.list_devices())"
 ```
 
-Without the wheel the process still starts: `/api/v1/healthz` works, model
-listing is empty, and native compile returns an install error instead of
-aborting the interpreter.
+Without the engine, the process starts, and `/api/v1/healthz` and the model
+listing work; compile requests return an error that names the missing engine
+instead of aborting the interpreter.
 
 ### PyPI wheel
 
@@ -96,7 +90,7 @@ wheel from the sdist does not need Node.
 
 ## Test
 
-The imported pytest suite is pure Python (BernoulliSampler, numpy, scipy)
+The pytest suite is pure Python (BernoulliSampler, numpy, scipy)
 plus config/cache helpers. It does not import `fuzzybits` unless a
 test is marked `@pytest.mark.native`.
 
@@ -106,24 +100,16 @@ uv sync --frozen --extra dev --no-install-package fuzzybits
 uv run --no-sync pytest -m "not native"
 ```
 
-Mark future engine tests `@pytest.mark.native`. `tests/conftest.py` skips
-them when the wheel is absent.
+Mark tests that need the engine `@pytest.mark.native`. `tests/conftest.py`
+skips them when `fuzzybits` or its native extension is missing.
 
 
 ## UI
 
 CSR build in `webui/`, served by FastAPI at `/` (SPA fallback, hashed
 `/assets/*` with long cache). Same-origin `/api/v1` and `/api/v1/ws`. No Node
-at runtime. The UI catalogs XML, draws the first `define-fault-tree`, compiled
-PDAG, and kernel DAG, and streams the top-event estimate.
-
-```bash
-cd tools/server/webui
-npm ci
-npm run typecheck
-npm run build            # CSR assets → dist/
-npm run dev              # Vite + proxy to FUZZYBITS_SERVER_URL (default :8000)
-```
+at runtime. What the UI shows, and the npm commands that build it:
+[webui/README.md](webui/README.md).
 
 | Variable | Role | Default |
 | --- | --- | --- |
@@ -135,24 +121,23 @@ When `FUZZYBITS_SERVER_UI_DIR` is unset the server uses the copy bundled in
 the wheel (`importlib.resources`), then `tools/server/webui/dist` for a
 source checkout or the Docker image.
 
-## Data (Aralia XML + optional bench CSVs)
+## Models
 
 Public OpenPSA/Aralia models live in this repo at `input/Aralia/*.xml`.
-Historical `compiler.csv` / `convergence.csv` stay in fuzzybits-bench
-(CC BY-SA 4.0) and are optional. Point the server at a data root:
+Point the server at a model directory with `--data-dir` or
+`FUZZYBITS_SERVER_DATA_DIR`:
 
 ```bash
-export FUZZYBITS_SERVER_DATA_DIR=/path/to/data
-# docker: mount this repo's models (CSVs optional)
+export FUZZYBITS_SERVER_DATA_DIR=/path/to/models
+# docker: mount this repo's models
 #   -v $PWD/input/Aralia:/data/Aralia
 #   -e FUZZYBITS_SERVER_DATA_DIR=/data
 ```
 
 | Path under `$FUZZYBITS_SERVER_DATA_DIR` | Used for |
 | --- | --- |
-| `compiler.csv`, `convergence.csv` | Optional run tables (`optional_table_path`) |
 | `*.xml`, `*.pcfb`, `*.safetensors` under the root, `Aralia/`, `input/`, `input/Aralia/` | Model catalog (`GET /api/v1/model/xml-inputs`) |
-| `SmallTree.xml` or `input/SmallTree/SmallTree.xml` | Default `MCSCRAM_INPUT_FILES` when that env is unset |
+| `SmallTree.xml`, `input/SmallTree.xml` or `input/SmallTree/SmallTree.xml` | Default `MCSCRAM_INPUT_FILES` when that env is unset |
 
 The catalog is recursive and lists three formats, each entry tagged with
 `format`:
@@ -170,26 +155,43 @@ The fault-tree and source-DAG views need MEF source, so they are empty for
 `.pcfb` and nombrilo models; the compiled-DAG, kernel and sampling views work
 for all three.
 
-`MCSCRAM_ARALIA_INPUT_DIR` still overrides the search. If neither env is set
-and `/app/input` is missing, the catalog is empty and the server stays up.
+The catalog searches these roots in order: `MCSCRAM_ARALIA_INPUT_DIR`; the data
+directory and its `Aralia/`, `input/` and `input/Aralia/`; `/app/input` and
+`/app/input/Aralia`; and, when the server runs from a fuzzybits checkout, that
+checkout's `input/Aralia`. Missing roots are skipped, and a model id found under
+two roots is listed from the first. Listing needs no engine; with no root
+present the catalog is empty and the server stays up.
 
 ## Env
 
 | Variable | Role |
 | --- | --- |
-| `FUZZYBITS_SERVER_DATA_DIR` | Bench data mount (CSVs + XML) |
-| `FUZZYBITS_SERVER_ENGINE` | `pcfb` (default) or `legacy` in-memory PDAG |
-| `FUZZYBITS_SERVER_CACHE_DIR` | Directory for compiled / uploaded `.pcfb` files |
-| `MCSCRAM_ARALIA_INPUT_DIR` | Extra XML search root |
+| `FUZZYBITS_SERVER_DATA_DIR` | Model directory (catalog root); `--data-dir` sets it |
+| `FUZZYBITS_SERVER_ENGINE` | `pcfb` (default) or `legacy`, the in-memory `run_compile` path; `--engine` sets it |
+| `FUZZYBITS_SERVER_CACHE_DIR` | Directory for compiled / uploaded `.pcfb` files; `--cache-dir` sets it |
+| `FUZZYBITS_SERVER_UI`, `FUZZYBITS_SERVER_UI_DIR` | Web UI on or off, and its files ([UI](#ui)) |
+| `FUZZYBITS_BACKEND`, `FUZZYBITS_DEVICE`, `FUZZYBITS_VARIANT` | Backend, device and variant, read by `fuzzybits.init()` in the server's processes ([python.md](../../docs/python.md#api)); `--backend` other than `auto` sets `FUZZYBITS_BACKEND` |
+| `FUZZYBITS_BENCH_DATA_URL`, `FUZZYBITS_BENCH_CACHE_DIR` | Data of the Benchmarks tab ([benchmarks.md](../../docs/benchmarks.md#published-history-and-the-benchmarks-tab)) |
+| `MCSCRAM_ARALIA_INPUT_DIR` | Model search root, searched first ([Models](#models)) |
 | `MCSCRAM_INPUT_FILES` | Explicit model path(s), comma/colon separated |
 | `MCSCRAM_WATCH` | Boolean watch-mode **or** comma-separated MEF names / PDAG indices to tally |
 | `MCSCRAM_WATCH_NODES` | Extra comma-separated watch names (same identification as `MCSCRAM_WATCH`) |
 | `MCSCRAM_CCF` | Common-cause group expansion. On by default (as in `fzb compile`); set `false` to compile without it |
 | `MCSCRAM_AUTOSTART` | Start sampling on boot (default false) |
+| `MCSCRAM_CONVERGENCE_ENGINE` | `python` (default): the server runs the convergence loop over the engine's per-pass counts; `native`: the engine's own loop (`run_probability`) |
 | `FUZZYBITS_PASSES_PER_STEP` | Device passes run before the host reads tallies and checks convergence (default 1). Higher values keep the GPU busier on fast passes; convergence is checked less often. Applies to both the Python and the native (`MCSCRAM_CONVERGENCE_ENGINE=native`) loops. |
-| `HOST` / `PORT` / `LOG_LEVEL` | uvicorn |
+| `MCSCRAM_OPTIONS_JSON` | JSON object of run options, merged last over the other `MCSCRAM_*` options |
+| `MCSCRAM_NATIVE_TIMEOUT_SEC` | Seconds a compile request may take in the native compile worker (default 600) |
+| `MCSCRAM_LOG_EVENTS` | Print calculation events to stdout as JSON lines (default false) |
+| `HOST` / `PORT` | Image entrypoint only; the CLI uses `--host` / `--port` |
+| `LOG_LEVEL` | uvicorn log level (default `info`) |
 
-Sampling knobs (`MCSCRAM_NUM_TRIALS`, `MCSCRAM_POLICY`, …) are unchanged.
+The other run options come from the `MCSCRAM_*` variables that
+`options_from_env` in `src/fuzzybits_server/config.py` reads: numbers
+(`MCSCRAM_NUM_TRIALS`, `MCSCRAM_DELTA`, `MCSCRAM_CONFIDENCE`, `MCSCRAM_SEED`,
+…), booleans (`1`, `true`, `yes` or `on`; `MCSCRAM_EARLY_STOP`,
+`MCSCRAM_NO_KN`, …) and `MCSCRAM_POLICY`. The fields of a start request
+override them.
 
 ## `.pcfb` upload
 
@@ -228,11 +230,8 @@ instead of compiling MEF.
 (`ghcr.io/fuzzybit-org/fuzzybits-runtime:nightly-generic` by default;
 `scram-cli`, `fzb`, AdaptiveCpp, pip-installed `fuzzybits`). uv installs
 this package into a venv with `--system-site-packages` so the engine is not
-rebuilt. Variants match the runtime: `generic` (default) and `cuda12.8-sm70`.
-
-Tags (same scheme as `fuzzybits-runtime`): `ci-<sha12>-<variant>` on `ci/**`,
-`nightly-<variant>` + `sha-<sha12>-<variant>` on `develop`, `vX.Y.Z-<variant>`
-on release tags.
+rebuilt. It is published in the runtime's variants and tags:
+[images.md](../../docs/images.md#tags).
 
 The image runs as non-root `coder`. Default env:
 
@@ -260,33 +259,33 @@ Volumes: `/data` (models) and `/home/coder/.cache/fuzzybits` (JIT + `.pcfb` cach
 IMG=ghcr.io/fuzzybit-org/fuzzybits-server:nightly-generic
 
 # CPU (OpenMP)
-docker run --rm -p 8000:8000 \
+docker run --rm -p 127.0.0.1:8000:8000 \
   -e FUZZYBITS_BACKEND=omp \
   -v "$PWD/input/Aralia:/data/Aralia:ro" \
   -v fuzzybits-cache:/home/coder/.cache/fuzzybits \
   "$IMG"
 
-# GPU (NVIDIA device N). Use the cuda12.8-sm70 tag on Volta (sm_70);
-# generic SSCP covers other NVIDIA GPUs.
-docker run --rm --gpus device=0 -p 8000:8000 \
+# GPU (NVIDIA): device=N is the GPU's nvidia-smi index. Use the cuda12.8-smNN
+# tag for your GPU (sm70, sm86, sm120); generic covers any NVIDIA GPU.
+docker run --rm --gpus device=N -p 127.0.0.1:8000:8000 \
   -e FUZZYBITS_BACKEND=cuda \
   -v "$PWD/input/Aralia:/data/Aralia:ro" \
   -v fuzzybits-cache:/home/coder/.cache/fuzzybits \
-  ghcr.io/fuzzybit-org/fuzzybits-server:nightly-cuda12.8-sm70
+  ghcr.io/fuzzybit-org/fuzzybits-server:nightly-cuda12.8-smNN
 
 # AMD GPU (generic only; ROCm 7 user space ships in the image, the host needs
 # only the amdgpu driver). amd-docker-args.sh prints --device /dev/kfd, the
 # GPU's render node and --group-add <render gid>. The HIP plugin must be in the
 # mask AdaptiveCpp reads before main(), hence cuda;hip.
-docker run --rm $(scripts/ci/amd-docker-args.sh) -p 8000:8000 \
+docker run --rm $(scripts/ci/amd-docker-args.sh) -p 127.0.0.1:8000:8000 \
   -e FUZZYBITS_BACKEND=hip -e ACPP_VISIBILITY_MASK='cuda;hip' \
   -v "$PWD/input/Aralia:/data/Aralia:ro" \
   -v fuzzybits-cache:/home/coder/.cache/fuzzybits \
   "$IMG"
 ```
 
-xerxes mapping: `--gpus device=0` is the Tesla V100S, `device=1` is the RTX 3070.
-bubs (mbp-1): Radeon Pro 5500M 8 GB, `gfx1012`. CI smokes the server on CPU only.
+Which index is which GPU on the CI hosts: [GPU hosts](../../docs/ci-toolchain.md#gpu-hosts). CI smokes the server on
+CPU only.
 
 ```bash
 curl -sS http://127.0.0.1:8000/api/v1/healthz
@@ -310,26 +309,7 @@ SMOKE_DOCKER_ARGS="$(scripts/ci/amd-docker-args.sh | tr '\n' ' ')" \
 
 ### Compose
 
-```yaml
-services:
-  server:
-    image: ghcr.io/fuzzybit-org/fuzzybits-server:nightly-generic
-    ports: ["8000:8000"]
-    environment:
-      FUZZYBITS_BACKEND: omp             # cuda / hip on GPU hosts (hip: ACPP_VISIBILITY_MASK: "cuda;hip")
-      HOST: "0.0.0.0"
-      PORT: "8000"
-    volumes:
-      - ../../input/Aralia:/data/Aralia:ro
-      - fuzzybits-cache:/home/coder/.cache/fuzzybits
-    # gpus: ["device=0"]                 # NVIDIA
-    # devices: [/dev/kfd, /dev/dri/renderD128]   # AMD; group_add: [<render gid>]
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/healthz')"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-
-volumes:
-  fuzzybits-cache:
-```
+[`docker-compose.yml`](../../docker-compose.yml) runs this image with the
+checkout's `input/` mounted at `/data`, and
+[`docker-compose.gpu.yml`](../../docker-compose.gpu.yml) adds an NVIDIA GPU;
+each file's header gives its commands.

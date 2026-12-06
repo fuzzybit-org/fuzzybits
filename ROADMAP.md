@@ -25,9 +25,7 @@ Every input fuzzybits accepts gets a correct estimate or a refusal before sampli
 
 - `wrong-answer`:
   - #65: `--seed` ignored;
-  - #171 and #172: Metal;
-  - #243: initiator values read as probabilities.
-- #244: probability by default. PR #245: split the default flip from the frequency feature and the pin change.
+  - #171 and #172: Metal.
 - #247: the compile-level check, for Boolean targets.
 - #30: verify, then close.
 - To file:
@@ -57,14 +55,12 @@ The OpenPSA path (SCRAM PDAG) and the FTP path (`ir::pra`) become one pipeline.
 3. **Speed: measured engine wins.**
    - Exit: the bench gate on Aralia v1 (V100S, RTX 3070) shows geomean pass time ≥ 1.5× faster than v0.18.7,
      with every accuracy model at |z| ≤ 4.
-   - Kernel-local, can start when Correct exits: #16, #19, #95, #164, with #163 as the gate before any sampler
-     change.
+   - Kernel-local, can start when Correct exits: #19, #95, with #163 as the gate before any sampler change.
    - Structural, after #146: #20, #21, #204 (with #18, #173), #213.
 4. **FTP plant models.**
    - Exit: the public FTP corpus compiles and runs by default as probability queries, and initiator values are
      reported as frequencies with a declared unit.
    - Hull queries join only if the hull RFC is accepted (see Lab).
-   - Issues: the frequency-query half of #243 (to split off).
 5. **Ship: install, operate, secure.**
    - Exit:
      - #250 closed;

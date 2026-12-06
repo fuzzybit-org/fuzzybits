@@ -4,9 +4,13 @@
  *
  * @details  This helper class delegates the *numerical* work to an existing
  * fuzzybits::mc::executor::layer_manager instance but owns the *policy* of how many
- * additional iterations to execute.  It centralizes the classical
- * "half-width ≤ ε with CLT sanity" early-stopping rule that was previously
- * embedded in layer_manager.
+ * additional iterations to execute.  After the burn-in trials (Settings::ci_burnin_trials),
+ * and when early stopping is on (Settings::early_stop), it stops once the observed tallies'
+ * half-widths meet their targets: the largest linear half-width is positive and at most
+ * ε = δ·p̂, with p̂ the estimate of the tally that has it, and the largest log10 half-width
+ * is positive and at most δ (Settings::ci_rel_margin_error). A target, once met, stays met.
+ * A run of a set number of trials also stops after the sample shaper's TOTAL_ITERATIONS
+ * passes.
  *
  * The controller can be used in two different ways:
  *   1. Call step() repeatedly from user code while interrogating the current

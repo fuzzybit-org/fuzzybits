@@ -13,22 +13,17 @@ distribution name). Wheels are self-contained:
   its unversioned `libamdhip64.so` link, `libhiprtc.so.7`, `libamd_comgr.so.3`)
   on the loader path, plus read/write `/dev/kfd` and a `/dev/dri/renderD*`
   node (`render` group). No ROCm clang/hipcc: the JIT links through hipRTC.
-- **macOS 26+ Apple Silicon** (`macosx_*_arm64`): AdaptiveCpp `ACPP_REF_METAL`
+- **macOS Apple Silicon** (`macosx_*_arm64`): AdaptiveCpp `ACPP_REF_METAL`
   runtime with Metal + OpenMP backends and SSCP JIT (`libllvm-to-metal`,
   `opt`/`llc`/`ld64.lld`, `libLLVM`, Homebrew `liblld`/`libomp`), `delocate`-repaired
   with `@loader_path` rpaths. There is no separate `libmc.dylib` (INTERFACE
-  `mc` → `libscram`). Built on GitHub-hosted `macos-26`.
-  CPython 3.12–3.15, one wheel per interpreter (no stable ABI).
-- **macOS 15+ Intel** (`macosx_15_0_x86_64`): AdaptiveCpp OpenMP + generic
-  SSCP host JIT, **no Metal** (Metal is Apple Silicon only). Homebrew
-  prefixes are `/usr/local/opt/{llvm@20,libomp,lld@20}`. Built on
-  GitHub-hosted `macos-15-intel`; the 15.0 deployment target installs on
-  Intel Macs running macOS 15+, including 26. Same CPython 3.12–3.15 matrix.
+  `mc` → `libscram`).
+- **macOS Intel** (`macosx_*_x86_64`): AdaptiveCpp OpenMP + generic
+  SSCP host JIT, **no Metal** (Metal is Apple Silicon only).
 
 Wheels are built with `MALLOC_TYPE=malloc` — no `LD_PRELOAD`.
 
-Publishing to PyPI is [#36](https://github.com/fuzzybit-org/fuzzybits/issues/36)
-and is gated on a legal review. Until then, install a locally built wheel.
+Install: `pip install fuzzybits` (Python versions and platforms: [releasing.md](releasing.md#limits)).
 
 ## Where code lives
 
@@ -91,8 +86,9 @@ lookup.
 **Checking.**
 
 - **What the existing test covers.** `tests/python/test_cli.py` checks that the wheel's `fzb` takes the same
-  option names as the native one. It does not compare how values are parsed or what is printed, and the
-  differences in [#301](https://github.com/fuzzybit-org/fuzzybits/issues/301) are of that kind.
+  option names as the native one, for `fzb compile` only; run, inspect and export are not compared. It does not
+  compare how values are parsed or what is printed, and the differences in
+  [#301](https://github.com/fuzzybit-org/fuzzybits/issues/301) are of that kind.
 - **What a change adds.** Until the console script hands its arguments to the native entry point, a change to
   an option adds a test that runs both binaries on the same arguments, malformed values included, and compares
   their output and exit status.
@@ -101,7 +97,7 @@ lookup.
 Existing code that does not meet this section is listed in
 [#301](https://github.com/fuzzybit-org/fuzzybits/issues/301).
 
-## Install a wheel
+## Install a locally built wheel
 
 ```bash
 pip install dist/fuzzybits-*.whl
@@ -116,14 +112,6 @@ can use either binary. Docker images keep the native `/usr/local/bin/fzb`
 (`python/fuzzybits/_cli.py`), which does not meet [Where code lives](#where-code-lives); the inputs on which it
 and the native `fzb` differ are listed in [#301](https://github.com/fuzzybit-org/fuzzybits/issues/301).
 
-### Migration from `mcscram_native` / `mcscram_server`
-
-`import mcscram_native` is removed. Use `import fuzzybits`
-(`fuzzybits.compile`, `fuzzybits.inspect`, `fuzzybits.run`,
-`fuzzybits.Session`, or `fuzzybits.native()` for bindings that are not yet
-public). The `mcscram_server` package and `mcscram-server` console script
-are gone; use `fuzzybits_server` / `fuzzybits-server`.
-
 Variants follow [#29](https://github.com/fuzzybit-org/fuzzybits/issues/29):
 
 | wheel | native module | AdaptiveCpp flow | when to use |
@@ -133,9 +121,10 @@ Variants follow [#29](https://github.com/fuzzybit-org/fuzzybits/issues/29):
 | `cuda-sm86` | `fuzzybits._native_cuda_sm86` | clang CUDA SMCP AOT + embedded PTX | Ampere consumer (RTX 30xx) |
 | `cuda-sm120` | `fuzzybits._native_cuda_sm120` | clang CUDA SMCP AOT + embedded PTX | Blackwell consumer (RTX 50xx) |
 
-macOS Metal is an experimental extra wheel ([#87](https://github.com/fuzzybit-org/fuzzybits/issues/87));
-`backend="metal"` is accepted and should raise a Python exception until
-[#30](https://github.com/fuzzybit-org/fuzzybits/issues/30) lands.
+The macOS arm64 wheel includes the Metal backend (`backend="metal"`); open Metal issues:
+[#30](https://github.com/fuzzybit-org/fuzzybits/issues/30),
+[#171](https://github.com/fuzzybit-org/fuzzybits/issues/171),
+[#172](https://github.com/fuzzybit-org/fuzzybits/issues/172).
 
 Import selection (override with `fuzzybits.init(variant=...)` or
 `FUZZYBITS_VARIANT`): a **cuda-smNN** extension if it is installed *and* a
@@ -143,9 +132,9 @@ device of that compute capability is visible (`fuzzybits.cuda_sm_versions()`),
 otherwise **generic**. Only the runtime images ship the `cuda-smNN`
 extensions; PyPI carries the generic wheel.
 
-This phase ships one variant per wheel under the same distribution name, so
-pip will replace one with the other. The import machinery still auto-selects
-if both `.so` files are present (future `fuzzybits-native-*` split).
+Each wheel carries one variant under the distribution name `fuzzybits`, so
+installing one replaces another. When several native extensions are present in
+the package, import selection applies as above.
 
 ## API
 
@@ -205,13 +194,21 @@ raw per-pass popcounts (`num_one_bits` / `total_bits`, pass index, trials
 per pass). Estimates, intervals and stopping decisions over those counts belong in the C++ controller
 ([#224](https://github.com/fuzzybit-org/fuzzybits/issues/224)), not in the caller
 ([Where code lives](#where-code-lives)). The PDAG indices in `PassResult.nodes` and the shapes returned by
-`graph()`, `kernel_graph()` and `execution_plan()` are those of the current engine and change with
+`graph()`, `kernel_graph()` and `execution_plan()` are the engine's internal ones and change with
 [#146](https://github.com/fuzzybit-org/fuzzybits/issues/146).
 
-The wheel now links `fuzzybits_compile`, pcfb, and the runtime into the
-native extension (`libmc` already carries `run.cc`). Native `fzb` /
-`scram-cli` binaries are not packed into the wheel; pip users get the
-Python `fzb` console script instead.
+The other public names are listed in `python/fuzzybits/__init__.py`. `exact(pcfb, query_index=0)` is
+`fzb inspect --exact` for one query. `read_project(paths)` reads a CAFTA FTP project without compiling it and
+returns the content of `fzb inspect --json`; a project with errors raises `FtpProjectError`. `active_backend()`,
+`active_device()` and `active_variant()` report what `init()` chose; `init(device=...)`, or `FUZZYBITS_DEVICE`,
+sets `CUDA_VISIBLE_DEVICES`, or `HIP_VISIBLE_DEVICES` for the HIP backend. `has_cuda_device()`, `has_hip_device()`,
+`has_sm70_device()`, `cuda_sm_versions()` and `amdgpu_gfx_targets()` probe the hardware without initialising
+AdaptiveCpp. `native()` returns the native module, for bindings the API does not wrap. `run` and `compile` take
+`progress=`: the native progress line on stderr follows the automatic policy with `None` (the default), and
+`True` or `False` forces it on or off.
+
+The native extension carries the compiler and the runtime. The wheel holds no
+native `fzb` or `scram-cli` binary; its `fzb` is the Python console script.
 
 Results are deterministic for a given model and trial count (Philox
 counters). `seed=` raises `NotImplementedError` on `probability`, `compile`,
@@ -253,28 +250,26 @@ convergence target) and `converged`. Values are typed; nothing needs string
 parsing. Raising from the callback stops the run cleanly and re-raises the same
 exception.
 
-The legacy `native().run_probability(..., on_progress)` string key-value
-callback is unchanged. The server mirrors these records onto its unchanged
-live-progress frame with `fuzzybits_server.progress_adapter`.
+`native().run_probability(..., on_progress)`, which `probability` wraps, calls
+its callback with a dict per convergence update (the engine's key-value progress
+record) instead.
 
 `init()` must run before AdaptiveCpp initialises. The first call to
 `list_devices` / `probability` / `compile` / `run` / `Session` performs a
-lazy `init("auto")`. The JIT kernel cache defaults to
-`~/.cache/fuzzybits/acpp` (`ACPP_APPDB_DIR`); set that variable yourself
-to override.
+lazy `init()` with its defaults. The JIT kernel cache (`ACPP_APPDB_DIR`)
+defaults to `~/Library/Caches/fuzzybits/acpp` on macOS,
+`%LOCALAPPDATA%\fuzzybits\acpp` on Windows, and elsewhere
+`$XDG_CACHE_HOME/fuzzybits/acpp` (`~/.cache/fuzzybits/acpp` when
+`XDG_CACHE_HOME` is unset); set `ACPP_APPDB_DIR` yourself to override.
 
 ## CLI (`fzb` on the wheel)
 
+`fzb <command> --help` lists the options of `compile`, `export`, `inspect`, `run` and `serve`. For example:
+
 ```bash
-fzb compile model.xml [more.xml ...] [-c N] [--no-kn] [--no-ccf] [--target NAME|@FILE] [--watch NAME|@FILE]... [-o model.pcfb]
-fzb compile model.safetensors [--target NAME|@FILE] [--weights FILE] [-o model.pcfb]
-fzb compile a.ftp [b.ftp ...]|DIR [-c 0|1] [--target NAME|@FILE]... [--watch NAME|@FILE]... [--kind probability|hull]... [--hull-literals split|fixed|plain] [--hull-max-initiators N|none] [--initiator-values UNIT|probability] [--override NAME=0|1]... [--config FILE] [--report FILE]
-fzb export --to nombrilo model.pcfb -o model.safetensors [--strict]
-fzb inspect model.pcfb [--validate] [--json] [--exact]
-fzb run model.pcfb --trials N [--seed S] [--backend auto|cuda|hip|omp|metal] [--json]
-fzb serve [--host H] [--port P] [--data-dir DIR] [--cache-dir DIR] [--backend B] [--engine E] [--no-ui] [--open]
-fzb --help
-fzb --version
+fzb compile model.xml -o model.pcfb
+fzb run model.pcfb --trials 1e8 --json
+fzb serve --data-dir ./models --open
 ```
 
 `fzb serve` exists only on the wheel. It needs `fuzzybits-server`
@@ -298,8 +293,8 @@ comes from the extension: `.jsonl` and `.ndjson` are JSON Lines, `.csv` is CSV;
 anything else is an error raised before any work starts. The log is written
 whether or not a terminal display is active (`--json`, redirected output and a
 disabled display do not affect it), and no file is ever created unless it is
-asked for. The legacy `scram-cli` `<input>_<timestamp>_convergence.csv` is
-unrelated and unchanged.
+asked for. The `scram-cli` file `<input>_<timestamp>_convergence.csv` is a
+different log.
 
 ```bash
 fzb run model.pcfb --trials 1e9 --progress-log run.jsonl
@@ -324,7 +319,7 @@ computed, never `NaN`):
 | `record` | 0-based record index in the file |
 | `event` | `"snapshot"` or `"finish"` |
 | `interrupted` | `true` on the finish record of a failed or cancelled run |
-| `schema` | snapshot schema version, currently `1` |
+| `schema` | snapshot schema version (`1`) |
 | `phase` | `compile`, `sampling`, `checking`, or `done` |
 | `step` | compile sub-stage (`parse`, `lower`, `passes`, `write`); empty otherwise |
 | `trials_done`, `trials_total` | Bernoulli trials; `trials_total` is `0` when unknown |
@@ -356,9 +351,8 @@ formats, so a reader recovers the exact value the snapshot carried.
 
 ## Build wheels from source
 
-Requires the pinned toolchain in [`toolchain.env`](../toolchain.env)
-(AdaptiveCpp v25.10.0, clang 20, CUDA 12.8.1). CMake is driven by
-**scikit-build-core** using the same cache variables as
+Requires the pinned toolchain in [`toolchain.env`](../toolchain.env). CMake is
+driven by **scikit-build-core** using the same cache variables as
 [`CMakePresets.json`](../CMakePresets.json) (`generic` by default).
 
 ```bash
@@ -370,71 +364,36 @@ pip install . --config-settings=cmake.define.ACPP_TARGETS=cuda:sm_70 \
               --config-settings=cmake.define.ACPP_EXTRA_COMPILE_OPTIONS=--cuda-include-ptx=sm_70
 ```
 
-Containerised build (remote daemon, writes `dist/` on the client):
+CI builds the Linux wheels inside the pinned toolchain image, one per CPython
+in [`scripts/ci/python-versions`](../scripts/ci/python-versions), and repairs
+them with `auditwheel` (`docker/auditwheel-repair.sh`, which leaves the NVIDIA
+driver and ROCm libraries out):
 
 ```bash
-# 1. AdaptiveCpp+clang toolchain (full profile — SSCP)
-docker --context xerxes build -f Dockerfile.cuda12.8 \
-  --build-arg ACPP_COMPILER_FEATURE_PROFILE=full \
-  --target adaptivecpp-clang \
-  -t fuzzybits-acpp:full .
-
-# 2. generic + cuda-sm70 wheels
-docker --context xerxes build -f docker/wheel.Dockerfile \
-  --build-arg TOOLCHAIN_IMAGE=fuzzybits-acpp:full \
-  --build-arg FUZZYBITS_VARIANT=generic \
-  --output type=local,dest=dist/generic .
-
-docker --context xerxes build -f docker/wheel.Dockerfile \
-  --build-arg TOOLCHAIN_IMAGE=fuzzybits-acpp:full \
-  --build-arg FUZZYBITS_VARIANT=cuda-sm70 \
-  --output type=local,dest=dist/cuda-sm70 .
+scripts/ci/docker-toolchain-run.sh -- scripts/ci/inner-build.sh generic wheel
 ```
 
-`auditwheel repair` on Ubuntu 24.04 tags **`manylinux_2_39`**. A
-`manylinux_2_28` rebuild is a follow-up. Driver libs are passed to
-`--exclude libcuda.so.1`. Approximate wheel sizes (per CPython, x86_64):
-`generic` and `cuda-sm70` are both ~66 MB, dominated by `libLLVM.so.20.1`
-(~153 MB uncompressed) for SSCP JIT. Release builds CPython 3.12–3.15
-inside the toolchain image with uv-managed interpreters (`pybind11>=3.1`).
-
-macOS 26 arm64 (GitHub-hosted `macos-26`). Host compiler is AppleClang;
-LLVM 20 is AdaptiveCpp's `CLANG_EXECUTABLE_PATH`. Override pyproject's
-Linux `clang-20` compilers:
-
-```bash
-export MACOSX_DEPLOYMENT_TARGET=26.0
-pip wheel . -w dist --no-deps \
-  --config-settings=cmake.define.CMAKE_C_COMPILER=/usr/bin/clang \
-  --config-settings=cmake.define.CMAKE_CXX_COMPILER=/usr/bin/clang++ \
-  --config-settings=cmake.define.ACPP_TARGETS=generic \
-  --config-settings=cmake.define.AdaptiveCpp_DIR=$ACPP_PREFIX/lib/cmake/AdaptiveCpp
-delocate-wheel --lib-sdir lib --require-archs arm64 -w dist wheelhouse/fuzzybits-*.whl
-```
-
-Hosted path: `scripts/ci/macos-wheel-versions.sh` (uv-managed 3.12–3.15)
-+ `scripts/ci/macos-wheel-build.sh` + `scripts/ci/macos-smoke.py`.
-
-macOS 15 Intel (GitHub-hosted `macos-15-intel`; `MACOSX_DEPLOYMENT_TARGET=15.0`):
-
-```bash
-export MACOSX_DEPLOYMENT_TARGET=15.0
-# AdaptiveCpp: WITH_METAL_BACKEND=OFF, Homebrew /usr/local/opt/llvm@20
-pip wheel . -w dist --no-deps \
-  --config-settings=cmake.define.CMAKE_C_COMPILER=/usr/bin/clang \
-  --config-settings=cmake.define.CMAKE_CXX_COMPILER=/usr/bin/clang++ \
-  --config-settings=cmake.define.ACPP_TARGETS=generic \
-  --config-settings=cmake.define.CMAKE_OSX_ARCHITECTURES=x86_64 \
-  --config-settings=cmake.define.AdaptiveCpp_DIR=$ACPP_PREFIX/lib/cmake/AdaptiveCpp
-delocate-wheel --lib-sdir lib --require-archs x86_64 -w dist wheelhouse/fuzzybits-*.whl
-```
-
-`cmake/bundle_acpp.py` requires `librt-backend-metal.dylib` only on arm64.
+The platform tags the wheels get are in [releasing.md](releasing.md#limits).
+Variants and their CMake settings: [build-variants.md](build-variants.md).
+macOS wheels: [macOS arm64 wheel](build-variants.md#macos-arm64-wheel),
+[macOS x86_64 wheel](build-variants.md#macos-x86_64-wheel) and, for a local
+build, [macOS local development](build-variants.md#macos-local-development).
 
 ## Tests
 
+`tests/python` runs against an installed wheel. CI
+([`scripts/ci/python-pytest.sh`](../scripts/ci/python-pytest.sh)) installs it in
+a clean venv and runs:
+
 ```bash
-pip install pytest
-pytest tests/python -q -m "not gpu"     # OpenMP, small trial counts
-pytest tests/python/test_pcfb_gpu.py -q # CUDA bit-identity (separate interpreter)
+pip install "$WHEEL" pytest numpy pyte wcwidth   # WHEEL: the wheel in dist/ for this Python
+ACPP_VISIBILITY_MASK=omp FUZZYBITS_BACKEND=omp pytest tests/python -q -m 'not gpu' -o pythonpath=
+```
+
+`-o pythonpath=` drops the `pythonpath = ["python"]` of `pyproject.toml`, so the
+tests import the installed package and not `python/`, which has no native
+extension. The CUDA bit-identity test runs in an interpreter of its own:
+
+```bash
+pytest tests/python/test_pcfb_gpu.py -q -o pythonpath=
 ```

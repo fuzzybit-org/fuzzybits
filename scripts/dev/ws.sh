@@ -19,6 +19,13 @@
 #   prune                        remove every workspace container owned by $USER
 #   doctor                       check the Docker context, image and volume
 #
+# Options (up, shell, sync, run, configure, build, test):
+#   --gpus SPEC      create the workspace with these NVIDIA GPUs (docker --gpus SPEC: all, device=1, '"device=1,2"');
+#                    its commands then run on CUDA (ACPP_VISIBILITY_MASK=cuda, FUZZYBITS_BACKEND=cuda; --env
+#                    ACPP_VISIBILITY_MASK=omp runs one on the CPU). Without it a new workspace sees no GPU, even where
+#                    nvidia is Docker's default runtime. It applies when the container is created: `down` the workspace
+#                    to change it. ws.sh does not take the host's GPU locks.
+#
 # Options (sync, run, configure, build, test):
 #   --worktree DIR   checkout to copy (default: the checkout this script is in)
 #   --no-sync        do not copy files first
@@ -58,7 +65,8 @@ dk() {
   fi
 }
 
-usage() { sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+# The comment block after the shebang.
+usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "${BASH_SOURCE[0]}"; exit "${1:-0}"; }
 
 container_of() { echo "fzb-ws-$1"; }
 
@@ -75,42 +83,51 @@ resolve_image() {
   [[ -f "${wt}/toolchain.env" ]] || die "no toolchain.env in ${wt}"
   acpp="$(sed -n 's/^ACPP_REF=//p' "${wt}/toolchain.env" | tail -1)"
   [[ -n "${acpp}" ]] || die "ACPP_REF missing from ${wt}/toolchain.env"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha="$(sha256sum "${wt}/toolchain.env" | cut -c1-12)"
-  else
-    sha="$(shasum -a 256 "${wt}/toolchain.env" | cut -c1-12)"
-  fi
+  # The tag CI publishes: scripts/ci/toolchain-sha.sh hashes the pins and the Dockerfile that consumes them.
+  sha="$(bash "${wt}/scripts/ci/toolchain-sha.sh")" || die "cannot compute the toolchain tag (scripts/ci/toolchain-sha.sh)"
   pinned="ghcr.io/fuzzybit-org/fuzzybits-toolchain:${acpp}-generic-${sha}"
   moving="ghcr.io/fuzzybit-org/fuzzybits-toolchain:${acpp}-generic"
   if dk image inspect "${pinned}" >/dev/null 2>&1 || dk pull -q "${pinned}" >/dev/null 2>&1; then
     echo "${pinned}"
     return
   fi
-  # A pin change in toolchain.env moves the hash before CI publishes that tag. The image does not
-  # contain fetched dependencies (pcfb is fetched at configure time), so the moving tag works.
+  # A pin or Dockerfile change moves the hash before CI publishes that tag. The image does not contain
+  # library dependencies (pcfb is the extern/pcfb submodule), so the moving tag works. Pull it every time: a
+  # host would otherwise keep whatever it pulled first.
   note "${pinned} is not available; using ${moving}"
-  if ! dk image inspect "${moving}" >/dev/null 2>&1; then
-    dk pull -q "${moving}" >/dev/null || die "cannot pull ${moving} (docker login ghcr.io?)"
-  fi
+  dk pull -q "${moving}" >/dev/null 2>&1 || dk image inspect "${moving}" >/dev/null 2>&1 ||
+    die "cannot pull ${moving} (docker login ghcr.io?)"
   echo "${moving}"
 }
 
+# Creates the workspace container on first use, with the GPUs of --gpus (`gpus`), and starts it.
 ensure_up() {
-  local name="$1" wt="$2" cname image
+  local name="$1" wt="$2" cname image have
   cname="$(container_of "${name}")"
   if ! dk inspect "${cname}" >/dev/null 2>&1; then
     image="$(resolve_image "${wt}")"
+    # The toolchain image sets NVIDIA_VISIBLE_DEVICES=all, so where nvidia is Docker's default runtime every container
+    # would get every GPU: a workspace gets none unless --gpus names them, and then runs on CUDA.
+    local device_args=(-e NVIDIA_VISIBLE_DEVICES=void -e ACPP_VISIBILITY_MASK=omp)
+    if [[ -n "${gpus}" ]]; then
+      device_args=(--gpus "${gpus}" -e ACPP_VISIBILITY_MASK=cuda -e FUZZYBITS_BACKEND=cuda)
+    fi
     dk create --name "${cname}" \
       --label "${label}=1" --label "${label}.name=${name}" --label "${label}.owner=${USER:-unknown}" \
       --label "${label}.checkout=$(basename "${wt}")" --label "${label}.image=${image}" \
+      --label "${label}.gpus=${gpus:-none}" \
       -v "${ccache_volume}:/ccache" \
       -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=30G -e CCACHE_COMPILERCHECK=content \
       -e CCACHE_COMPILERTYPE=clang -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 \
-      -e ACPP_APPDB_DIR=/src/.cache/acpp -e ACPP_VISIBILITY_MASK=omp \
+      -e ACPP_APPDB_DIR=/src/.cache/acpp "${device_args[@]}" \
       -e OMP_NUM_THREADS="$(( cpus > 8 ? 8 : cpus ))" -e CMAKE_BUILD_PARALLEL_LEVEL="${cpus}" \
       -e PRESET="${preset}" -e BUILD_TESTING=ON \
       --cpus "${cpus}" --entrypoint sleep "${image}" infinity >/dev/null
-    note "created ${cname} from ${image}"
+    note "created ${cname} from ${image}${gpus:+ with GPUs ${gpus}}"
+  elif [[ -n "${gpus}" ]]; then
+    have="$(dk inspect -f "{{index .Config.Labels \"${label}.gpus\"}}" "${cname}")"
+    [[ "${have}" == "${gpus}" ]] ||
+      die "${name} was created with GPUs '${have:-unrecorded}'; ws.sh down ${name}, then create it with --gpus ${gpus}"
   fi
   if [[ "$(dk inspect -f '{{.State.Running}}' "${cname}")" != "true" ]]; then
     dk start "${cname}" >/dev/null
@@ -147,6 +164,17 @@ drop_paths() {
   done
 }
 
+# Copies NUL-separated paths from stdin to stdout, dropping those that do not exist: `git ls-files -c` lists a tracked
+# file deleted from the worktree until the deletion is committed, and tar fails on it.
+drop_missing() {
+  local f
+  while IFS= read -r -d '' f; do
+    if [[ -e "${f}" || -L "${f}" ]]; then
+      printf '%s\0' "${f}"
+    fi
+  done
+}
+
 do_sync() {
   local name="$1" wt="$2" wipe="$3" cname p
   cname="$(container_of "${name}")"
@@ -164,9 +192,11 @@ do_sync() {
   if tar --version 2>/dev/null | grep -q bsdtar; then
     tar_flags=(--no-mac-metadata --no-xattrs "${tar_flags[@]}")
   fi
-  (cd "${wt}" && git ls-files -co --exclude-standard -z | drop_paths ${skip[@]+"${skip[@]}"} |
+  if ! (cd "${wt}" && git ls-files -co --exclude-standard -z | drop_paths ${skip[@]+"${skip[@]}"} | drop_missing |
     tar "${tar_flags[@]}" 2>/dev/null) |
-    in_ws "${cname}" 'mkdir -p /src && tar -C /src -xf -' -i
+    in_ws "${cname}" 'mkdir -p /src && tar -C /src -xf -' -i; then
+    die "copying ${wt} into ${name}'s /src failed"
+  fi
 }
 
 copy_private() {
@@ -215,7 +245,7 @@ case "${cmd}" in
   status)
     filter=(--filter "label=${label}=1")
     [[ $# -gt 0 ]] && filter+=(--filter "label=${label}.name=$1")
-    dk ps -a "${filter[@]}" --format "table {{.Label \"${label}.name\"}}\t{{.Status}}\t{{.Label \"${label}.checkout\"}}\t{{.Label \"${label}.owner\"}}\t{{.Label \"${label}.image\"}}"
+    dk ps -a "${filter[@]}" --format "table {{.Label \"${label}.name\"}}\t{{.Status}}\t{{.Label \"${label}.checkout\"}}\t{{.Label \"${label}.owner\"}}\t{{.Label \"${label}.gpus\"}}\t{{.Label \"${label}.image\"}}"
     exit 0 ;;
   prune)
     ids="$(dk ps -aq --filter "label=${label}=1" --filter "label=${label}.owner=${USER:-unknown}")"
@@ -243,14 +273,13 @@ shift
 cname="$(container_of "${name}")"
 
 case "${cmd}" in
-  up) ensure_up "${name}" "${script_root}"; echo "${cname} up"; exit 0 ;;
   down) dk rm -f "${cname}" >/dev/null 2>&1 || true; echo "removed ${cname}"; exit 0 ;;
-  shell) ensure_up "${name}" "${script_root}"; exec_tty=(-i); [[ -t 0 ]] && exec_tty=(-it); dk exec "${exec_tty[@]}" -w /src "${cname}" bash; exit $? ;;
-  sync|run|configure|build|test) ;;
+  up|shell|sync|run|configure|build|test) ;;
   *) die "unknown command '${cmd}' (see --help)" ;;
 esac
 
 worktree="${script_root}"
+gpus=""
 sync=1
 wipe=""
 private=""
@@ -260,6 +289,8 @@ positional=()
 passthrough=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --gpus) gpus="${2:?--gpus needs a value}"; shift 2 ;;
+    --gpus=*) gpus="${1#--gpus=}"; [[ -n "${gpus}" ]] || die "--gpus needs a value"; shift ;;
     --worktree) worktree="$(cd "${2:?--worktree needs a value}" && pwd)"; shift 2 ;;
     --no-sync) sync=0; shift ;;
     --clean) wipe="clean"; shift ;;
@@ -275,6 +306,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 ensure_up "${name}" "${worktree}"
+case "${cmd}" in
+  up) echo "${cname} up"; exit 0 ;;
+  shell) exec_tty=(-i); [[ -t 0 ]] && exec_tty=(-it); dk exec "${exec_tty[@]}" -w /src "${cname}" bash; exit $? ;;
+esac
 if [[ ${sync} -eq 1 ]]; then
   do_sync "${name}" "${worktree}" "${wipe}"
 elif [[ -n "${wipe}" ]]; then

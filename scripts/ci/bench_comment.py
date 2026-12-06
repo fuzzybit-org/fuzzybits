@@ -16,7 +16,7 @@ MARKER = "<!-- fuzzybits-bench-gate -->"
 
 # Jobs whose harness verdict can fail the required summary: accuracy, and the
 # isolated RTX 3070 A/B that runs only when the screen flags a model twice.
-# CPU (#124), V100S (shared with live/dev), RTX 5060 Ti, AMD gfx1012 and the
+# CPU (#124), V100S (shared GPU), RTX 5060 Ti, AMD gfx1012 and the
 # RTX 3070 screen are report-only: they never fail the summary.
 BLOCKING_JOBS = ("accuracy", "rtx3070_isolated")
 REPORT_ONLY_JOBS = ("cpu", "rtx5060ti", "gfx1012", "v100s", "rtx3070")
@@ -200,7 +200,7 @@ def render(
         "accuracy": "Accuracy (head, CPU)",
         "rtx3070": "RTX 3070 screen (`sample_s`, report-only; two flags require the isolated run)",
         "rtx3070_isolated": "RTX 3070 isolated A/B (`sample_s`, blocks at ci_lo > 1.03)",
-        "v100s": "V100S A/B (`sample_s`, report-only; shared with live/dev)",
+        "v100s": "V100S A/B (`sample_s`, report-only; shared GPU)",
         "rtx5060ti": "RTX 5060 Ti A/B (shelly, shared GPU, report-only)",
         "gfx1012": "AMD gfx1012 A/B (HIP, bubs, shared GPU, report-only)",
         "cpu": "CPU A/B (`cpu_sample_s`, report-only)",

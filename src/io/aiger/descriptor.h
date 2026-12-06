@@ -1,5 +1,12 @@
 #pragma once
 
+// AIGER reader and writer for ir::pc. Reads combinational AIGER, ASCII `aag` and binary `aig`: no latches and no
+// AIGER 1.9 sections (the B, C, J and F header counts must be 0). Symbol lines `i`, `l` and `o` are accepted; only
+// input symbols are kept, as the inputs' parameter names (`i<pos>` when unnamed). Writes binary `aig` from a circuit
+// already in AIG form (two-input ANDs, inputs with parameter probabilities, whose names become the input symbols).
+// Not reachable from fzb or Python.
+// Format: https://fmv.jku.at/aiger/FORMAT; AIGER 1.9: https://fmv.jku.at/papers/BiereHeljankoWieringa-FMV-TR-11-2.pdf
+
 #include "api/ids.h"
 #include "api/options.h"
 #include "api/result.h"

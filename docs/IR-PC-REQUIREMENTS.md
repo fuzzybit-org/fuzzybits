@@ -59,7 +59,7 @@ The initial core must support:
 - cardinality gates as a single semantic operator;
 - multiple target observables.
 
-Node ids are storage ids, not stable semantic identity. Transforms that reorder, compact, expand, or decompose nodes must return identity/provenance maps whenever diagnostics, target projection, CCF projection, or result attribution can be affected.
+Node ids are storage-local (§3).
 
 R1 intentionally fixes node, target, probability-source, and edge-indexing columns to 32-bit unsigned storage instead of templating `pc::circuit` on an index type. This is an R1 semantic-core limit, not a statement that all future physical views must be 32-bit. The reasons are:
 
@@ -68,9 +68,9 @@ R1 intentionally fixes node, target, probability-source, and edge-indexing colum
 - the R1 target scale is millions of nodes, where 32-bit dense ids and offsets keep hot columns compact;
 - larger layouts should be introduced as explicit R2+ physical storage/view variants with structured shape metadata and compatibility diagnostics.
 
-Builders must diagnose attempts to exceed the representable R1 id or offset range. Consumers that need larger graphs must request a later large-graph view or storage implementation rather than relying on a public template instantiation.
+Builders must diagnose attempts to exceed the representable R1 id or offset range (`pc::builder` does not check yet: #297). Consumers that need larger graphs must request a later large-graph view or storage implementation rather than relying on a public template instantiation.
 
-The current target table models observables only:
+The target table models observables only:
 
 ```cpp
 struct target_view final {
@@ -80,7 +80,7 @@ struct target_view final {
 };
 ```
 
-`observable_role` classifies why a node is observable. Current roles are `primary`, `watch`, and `projection_anchor`. Targets must not encode requested result kinds, convergence tracking, solver policies, or report-only domain payloads.
+`observable_role` classifies why a node is observable. The roles are `primary`, `watch`, and `projection_anchor`. Targets must not encode requested result kinds, convergence tracking, solver policies, or report-only domain payloads.
 
 Domain-specific structures stay outside the Boolean/probability core:
 
@@ -103,7 +103,7 @@ using probability_source_id = id<id_tags::probability_source>;
 using target_id = id<id_tags::target>;
 ```
 
-Each id stores a `std::uint32_t`, uses `std::numeric_limits<std::uint32_t>::max()` as its invalid value, and exposes `valid()` plus `raw()` accessors. These ids are storage-local. Transforms that remap nodes are responsible for returning provenance maps rather than promising global id stability.
+Each id stores a `std::uint32_t`, uses `std::numeric_limits<std::uint32_t>::max()` as its invalid value, and exposes `valid()` plus `raw()` accessors. These ids are storage-local, not stable semantic identity. Transforms that reorder, compact, expand, or decompose nodes must return identity/provenance maps whenever diagnostics, target projection, CCF projection, or result attribution can be affected, rather than promise global id stability.
 
 The semantic edge API is explicit:
 
@@ -133,13 +133,13 @@ This avoids signed-id hazards such as negative sentinel collisions, `INT_MIN`, `
 
 The v1 Boolean opcode set must be limited to operators with direct probabilistic Boolean semantics.
 
-Current leaves:
+Leaves:
 
 - `op_code::basic_event`;
 - `op_code::constant`;
 - `op_code::house_event`, only if house-event identity must survive ingestion after resolution. If not required for diagnostics/projection, it should lower to `op_code::constant`.
 
-Current Boolean gates:
+Boolean gates:
 
 - `op_code::and_gate`;
 - `op_code::or_gate`;
@@ -155,7 +155,7 @@ Cardinality gates use one semantic form:
 op_code::cardinality
 ```
 
-with payload columns `cardinality_low()` and `cardinality_high()`, satisfying `0 <= low <= high <= fanin`. `atleast(k)`, `atmost(k)`, and `exactly(k)` are views or builder conveniences over this semantic form, not separate irreversible payload conventions.
+with payload columns `cardinality_low()` and `cardinality_high()`, satisfying `1 <= fanin` and `0 <= low <= high <= fanin`. `atleast(k)`, `atmost(k)`, and `exactly(k)` are views or builder conveniences over this semantic form, not separate irreversible payload conventions.
 
 Forbidden from canonical PC v1:
 
@@ -163,15 +163,15 @@ Forbidden from canonical PC v1:
 - tensor/signal operators such as `conv_*`, `fft_*`, `adder`, `comparator`, `muxed`, and `demux`;
 - backend-specific compiled artifact operations.
 
-Such operations may appear in compatibility layers, derived views, or compiled artifacts, but they are not part of the FuzzyBits probabilistic Boolean interoperability layer unless a later RFC proves their semantics belong here.
+Such operations may appear in compatibility layers, derived views, or compiled artifacts, but they are not part of the fuzzybits probabilistic Boolean interoperability layer unless a later RFC proves their semantics belong here.
 
-Op code values are pinned (`src/ir/pc/op_code.h`), as the pcfb schema pins its opcodes: a value is never renumbered or reused, and a new code takes the next free value below `first_extension_op_code` (64). Values from 64 up belong to representations that extend the IR outside it. The executor's `mc::kernel::op_code` keeps every IR code at its value and adds, from 64, the execution operations it computes nodes by: `sample`, the constants `ones` and `zeros`, `null_gate`, and the counting specializations `atleast`, `atmost`, `exactly`, `majority` and `minority`.
+Op code values are pinned (`src/ir/pc/op_code.h`), as the pcfb schema pins its opcodes: a value is never renumbered or reused, and a new code takes the next free value below `first_extension_op_code` (64). Values from `first_extension_op_code` up belong to representations outside the IR; the executor's are in `src/mc/kernel/op_code.h`.
 
 ## 5) Probability Sources
 
-The v1 semantic core needs probability sources sufficient for current probability ingestion without freezing a full expression DAG.
+The v1 semantic core needs probability sources sufficient for probability ingestion without freezing a full expression DAG.
 
-Current probability source kinds:
+Probability source kinds:
 
 ```cpp
 enum class probability_source_kind : std::uint8_t {
@@ -181,7 +181,7 @@ enum class probability_source_kind : std::uint8_t {
 };
 ```
 
-Current payload:
+Payload:
 
 ```cpp
 struct probability_source final {
@@ -214,44 +214,15 @@ The probability-source table must define:
 - stable diagnostic identity for unsupported imports;
 - whether the source is deterministic or requires an expression evaluator.
 
-The full expression DAG is deferred until the evaluator semantics in Section 9 are complete.
+The full expression DAG is deferred until the evaluator semantics in [§10](#10-expression-dag-rfc-gate) are complete.
 
 ## 6) Construction And Finalization
 
-`pc::circuit` is immutable after finalization. Mutation is confined to `pc::builder` or transform-local construction state.
+API: [`src/ir/pc/builder.h`](../src/ir/pc/builder.h).
 
-The current builder contract supports:
-
-- `reserve_nodes(std::uint32_t)`;
-- `add_literal_probability(double)`;
-- `add_parameter_probability(std::string_view)`;
-- `add_unsupported_probability(std::string)`;
-- `add_basic_event(probability_source_id)`;
-- `add_constant(bool)`;
-- `add_house_event(bool)`;
-- `add_gate(op_code, std::span<edge_ref const>)`;
-- initializer-list overloads for small hand-built gates;
-- `add_not(edge_ref)`;
-- `add_and(...)`;
-- `add_or(...)`;
-- `add_cardinality(std::uint32_t low, std::uint32_t high, ...)`;
-- `add_target(bool_node_id, observable_role = observable_role::primary)`.
-
-Finalization is:
-
-```cpp
-auto result = std::move(builder).seal();
-```
-
-and returns:
-
-```cpp
-struct finalize_result final {
-    circuit output;
-    api::diagnostic_list diagnostics;
-    [[nodiscard]] auto ok() const -> bool;
-};
-```
+`pc::circuit` is immutable after finalization. Mutation is confined to `pc::builder` or transform-local construction
+state. `std::move(builder).seal()` returns a `finalize_result`: every diagnostic found, and a circuit that is valid only
+when none of them is an error.
 
 Finalization must:
 
@@ -264,9 +235,26 @@ Finalization must:
 - not impose mandatory kind partitioning;
 - not require topological node ids unless explicitly requested by a derived view.
 
+Sealing reports these errors:
+
+| Diagnostic id | Condition |
+|---|---|
+| `pc.empty-circuit` | the circuit has no node; no other check runs |
+| `pc.leaf-operands` | a basic event, constant or house event has operands |
+| `pc.invalid-probability-source` | a basic event's probability source id is invalid or out of range |
+| `pc.invalid-arity` | a NOT gate without exactly one operand, or an AND, OR, XOR, NAND, NOR or XNOR gate without operands |
+| `pc.invalid-cardinality` | a cardinality node without operands, or with bounds outside `low <= high <= fanin` |
+| `pc.invalid-edge` | an operand's node id is invalid or out of range |
+| `pc.invalid-literal-probability` | a literal probability source that is not finite or lies outside [0, 1] |
+| `pc.invalid-parameter-probability` | a parameter probability source without a name |
+| `pc.invalid-target` | a target's node id is invalid or out of range |
+| `pc.cycle` | the operands form a cycle; checked only when every operand's node id is valid |
+
+Sealing does not check op codes against the set of §4, or ids and offsets against the 32-bit range of §2 (#297).
+
 Finalized circuits expose read-only spans for high-volume traversal. They must not expose mutable node access, per-node owning objects, or virtual dispatch in the hot traversal path.
 
-`builder::from(circuit)` is allowed as a future API, but it must be a clone-into-mutable operation. It must not imply that sealed circuits are mutable or that transforms can edit a shared circuit in place.
+`builder::from(circuit)`, if added, must be a clone-into-mutable operation. It must not imply that sealed circuits are mutable or that transforms can edit a shared circuit in place.
 
 R1 storage uses `std::vector` for owned columns and summary lists. This is a deliberate storage choice, not a semantic commitment that the IR is a dynamically resizable runtime graph:
 
@@ -282,34 +270,8 @@ R1 storage uses `std::vector` for owned columns and summary lists. This is a del
 
 ## 7) Circuit Accessors And Handle Extraction
 
-Current `pc::circuit` accessors are:
-
-- `valid()`;
-- `operator bool()`;
-- `descriptor() -> ir::descriptor const &`;
-- `shape() -> shape_summary const &`;
-- `node_count() -> std::uint32_t`;
-- `edge_count() -> std::uint32_t`;
-- `op_codes() -> std::span<op_code const>`;
-- `operand_offsets() -> std::span<std::uint32_t const>`;
-- `operand_counts() -> std::span<std::uint32_t const>`;
-- `edges() -> std::span<edge_ref const>`;
-- `probability_source_refs() -> std::span<probability_source_id const>`;
-- `probability_sources() -> std::span<probability_source const>`;
-- `cardinality_low() -> std::span<std::uint32_t const>`;
-- `cardinality_high() -> std::span<std::uint32_t const>`;
-- `constant_values() -> std::span<std::uint8_t const>`;
-- `targets() -> std::span<target_view const>`;
-- `operands(bool_node_id) -> std::span<edge_ref const>`;
-- `to_handle() -> ir::handle`.
-
-Current handle extraction helpers are:
-
-- `pc::storage_type_id() -> api::type_id`;
-- `pc::endpoint_id() -> api::endpoint_id`;
-- `pc::make_descriptor(shape_summary const & = {}) -> ir::descriptor`;
-- `pc::is_pc(ir::handle const &) -> bool`;
-- `pc::circuit_from(ir::handle const &) -> circuit const *`.
+API: [`src/ir/pc/circuit.h`](../src/ir/pc/circuit.h) (the accessors, `to_handle()`, `pc::is_pc()` and
+`pc::circuit_from()`) and [`src/ir/pc/descriptor.h`](../src/ir/pc/descriptor.h) (the ids and `pc::make_descriptor()`).
 
 Private backend implementations may use `pc::is_pc()` and `pc::circuit_from()` only after descriptor and capability checks. Generic orchestration must not downcast arbitrary handles speculatively.
 
@@ -317,7 +279,7 @@ Private backend implementations may use `pc::is_pc()` and `pc::circuit_from()` o
 
 Physical layout is not semantic identity. A valid `pc::circuit` is not required to be kind-partitioned, topologically ordered, or serialized in any external format order.
 
-The current concrete storage already exposes CSR-like edge columns through `operand_offsets()`, `operand_counts()`, and `edges()`. Additional physical views are R2+ derived or cached views:
+The base storage exposes CSR-like edge columns through `operand_offsets()`, `operand_counts()`, and `edges()`. Additional physical views are R2+ derived or cached views:
 
 ### 8.1 CSR Edge View
 
@@ -359,41 +321,10 @@ Kind buckets are not canonical circuit identity. They must not invalidate topolo
 
 PC compatibility requires both coarse capabilities and structured shape metadata.
 
-The current `shape_summary` is:
-
-```cpp
-struct shape_summary final {
-    std::size_t node_count = 0;
-    std::size_t edge_count = 0;
-    bool acyclic = true;
-    bool has_csr_edge_view = false;
-    bool has_unsupported_probability_sources = false;
-    std::vector<op_code> op_codes_present;
-    std::vector<probability_source_kind> probability_source_kinds_present;
-    std::vector<observable_role> observable_roles_present;
-};
-```
-
-The current descriptor is:
-
-```cpp
-ir::descriptor{
-    .provider = api::provider_id("fuzzybits"),
-    .endpoint = pc::endpoint_id(),
-    .storage_type = pc::storage_type_id(),
-    .form = ir::forms::probabilistic_boolean_dag(),
-    .name = "probabilistic circuit",
-    .capabilities = api::capability_set{
-        api::capability_id("ir.probabilistic_boolean_dag"),
-        api::capability_id("ir.explicit_edge_polarity"),
-        api::capability_id("ir.targets"),
-        api::capability_id("ir.literal_probabilities"),
-    },
-};
-```
-
-`ir.pc` is the PC endpoint/storage identity; the semantic form advertised for the canonical PC storage is
-`ir.probabilistic_boolean_dag`.
+`pc::shape_summary` and `pc::make_descriptor()` are in [`src/ir/pc/descriptor.h`](../src/ir/pc/descriptor.h). `ir.pc`
+is the endpoint id and `ir.pc.circuit` the storage type id. The descriptor's form is the builder's form
+(`ir.probabilistic_boolean_dag` unless set, as the AIGER reader sets `ir.aig`); `ir.probabilistic_boolean_dag` is always
+in `satisfied_forms`.
 
 R2+ shape metadata should add, as needed:
 
@@ -422,43 +353,15 @@ Parameterized constraints must live in structured descriptors, not in string-lik
 
 ## 10) Expression DAG RFC Gate
 
-The expression DAG must not be frozen until the evaluator semantics are specified.
-
-The RFC must define:
-
-- whether an expression evaluates to probability, rate, time-dependent probability, distribution over probabilities, symbolic parameter, or another typed quantity;
-- evaluation context fields: mission time, parameter bindings, epistemic sample index, RNG stream, unit system, and backend options;
-- domain validation for probability intervals, non-negative rates, positive scales, finite arithmetic, and invalid operations;
-- random-variable identity, including shared deviates, independent deviates, and correlated deviates;
-- deterministic expression identity for common subexpression and diagnostics;
-- external function policy;
-- unsupported external expression representation;
-- serialization and round-trip rules;
-- backend compatibility diagnostics.
-
-Only after this RFC is accepted may a `basic_event` carry a mandatory expression reference. Until then, basic events refer to the narrower probability-source table.
+`ir::pc` gets an expression DAG only after an accepted RFC specifies the evaluator semantics that
+[IR-PRA](IR-PRA-REQUIREMENTS.md#probability-and-expression-evaluation) lists. Until then, an `op_code::basic_event`
+refers to a `probability_source` (§5), never to an expression.
 
 ## 11) CCF RFC Gate
 
-CCF support must preserve provenance. A single `ccf_expanded` boolean is insufficient.
-
-The CCF RFC must define:
-
-- unexpanded group declarations;
-- beta, alpha, MGL, phi, and custom parameterization;
-- member identity;
-- original basic-event identity;
-- whether expansion state is none, partial, or complete;
-- generated event and generated node provenance;
-- original-to-expanded maps;
-- expanded-to-original maps;
-- adjusted independent event probabilities;
-- common-shock event semantics;
-- how CCF expansion affects target projection and result attribution;
-- serialization/import/export behavior;
-- diagnostics for unsupported or lossy CCF models.
-
-CCF expansion must return a transform report. It must not merely toggle a property bit.
+`ir::pc` holds no CCF groups: they belong to `ir::pra`, whose
+[CCF requirements](IR-PRA-REQUIREMENTS.md#common-cause-failure-support) include provenance. Expanding them is a
+transform that returns a report (§12); it must not merely toggle a property bit.
 
 ## 12) Transform API
 
@@ -486,9 +389,11 @@ struct transform_result {
 - memory amplification estimate or measurement;
 - whether the transform was semantics-preserving, normalizing, lossy, or projection-affecting.
 
-For probability targets, "semantics-preserving" must separate function-preserving from distribution-preserving transforms and name the query kinds a distribution-preserving transform preserves (folding probability-1 events preserves the Boolean probability but not the monotone hull; see [`rfc/monotone-hull-queries.md`](rfc/monotone-hull-queries.md#75-transform-compatibility)).
+For probability targets, "semantics-preserving" must separate function-preserving from distribution-preserving transforms and name the query kinds a distribution-preserving transform preserves ([`rfc/monotone-hull-queries.md`](rfc/monotone-hull-queries.md#75-transform-compatibility); the kinds each pass preserves: [`ir-pc-passes.md`](ir-pc-passes.md#passes)).
 
-The first passes and the C0/C1 levels implement this report shape: [`ir-pc-passes.md`](ir-pc-passes.md).
+The passes ([`ir-pc-passes.md`](ir-pc-passes.md#reports)) implement part of this shape: id and version, semantic class
+and preserved query kinds, node and target maps, sizes, `scratch_bytes` and diagnostics. They do not record pre- or
+postconditions, generated-node provenance or invalidated views.
 
 Transforms that may materially alter graph identity include:
 
@@ -508,27 +413,11 @@ copy for every phase.
 
 ## 13) External Risk-Model Ingestion Requirements
 
-External risk-model-to-PC conversion must be explicit about supported and unsupported semantics.
-
-The initial conversion subset should include:
-
-- basic events with literal probability expressions;
-- basic events with parameter probability expressions when the parameter domain is a probability;
-- house events that resolve to constants or to identifiable house-event leaves if identity is required;
-- Boolean gates mapping to the v1 opcode set;
-- cardinality gates mapping to `op_code::cardinality` with `cardinality_low()` and `cardinality_high()` payloads;
-- top-event or query observables mapping to PC targets.
-
-Unsupported or deferred external-model features must not be silently erased:
-
-- non-literal expression trees before the expression RFC is implemented;
-- random deviates before evaluator randomness is specified;
-- external functions before external function policy is specified;
-- CCF groups before the CCF RFC is implemented;
-- event-tree sequence projection unless represented by typed projection data;
-- unsupported connectives or malformed cardinality bounds.
-
-The converter must return diagnostics for unsupported features and must mark the resulting PC descriptor or shape summary with any unsupported placeholders. Solver/compiler backends that require fully evaluable probabilities must reject those placeholders during planning.
+PRA model formats reach `ir::pc` through `ir::pra` and the lowering, which defines the supported subset and its
+diagnostics ([IR-PRA](IR-PRA-REQUIREMENTS.md#pra-to-pc-lowering)). On the PC side, a probability the conversion cannot
+evaluate either stops it with a diagnostic or becomes an `unsupported` probability source, which sets
+`shape_summary::has_unsupported_probability_sources`. Consumers that need evaluable probabilities must reject such
+sources before execution (§5).
 
 ## 14) Serialization And External Format Mapping
 
@@ -586,58 +475,34 @@ R1 must remain a flat DAG with multi-target observables. Module detection and mo
 
 ## 16) Roadmap Gates
 
-The roadmap gates are requirements gates, not permission to add placeholders that look stable.
+The roadmap gates are requirements gates, not permission to add placeholders that look stable. Each gate states its
+requirements, then its status.
 
-### R0: Architecture Boundary
-
-- `pc::circuit` is public `src/ir/pc` storage.
-- Public orchestration uses `ir::handle`.
-- Compiler/solver public headers stay dependency-light.
-- Backend implementations may opt into `fuzzybits_ir_pc`.
-- Architecture docs must record this boundary.
-
-### R1: Semantic Core
-
-- Implement flat DAG semantics.
-- Use explicit `edge_ref`.
-- Add the narrow Boolean opcode set.
-- Add target observables.
-- Add literal and parameter probability sources.
-- Add builder/finalization and read-only consumption.
-
-### R2: Physical Views
-
-- Add CSR, topological, kind-bucket, and schedule views.
-- Keep views derived or cached.
-- Do not make any one view canonical identity.
-
-### R3: External Risk-Model Ingestion
-
-- Convert the supported external risk-model subset.
-- Emit diagnostics and unsupported placeholders for deferred semantics.
-
-### R4: Expression RFC
-
-- Freeze evaluator context, domains, units, and random-variable identity.
-- Add expression DAG only after the RFC.
-
-### R5: CCF RFC
-
-- Add CCF declarations, expansion transform, provenance, and projection semantics.
-
-### R6: Transform API
-
-- Add transform reports and memory budgets.
-- Replace ad hoc preprocessing only after semantic parity and projection behavior are proven.
-
-### R7: Serialization
-
-- Specify external serializers as mappings.
-- Add import/export after semantic PC is stable.
-
-### R8: Modules
-
-- Add subcircuits/modules only after instance semantics, port binding, id scope, CCF, targets, and flattening are fixed.
+- **R0: Architecture boundary.** `pc::circuit` is public `src/ir/pc` storage; public orchestration uses `ir::handle`;
+  compiler and solver public headers stay dependency-light; backend implementations may opt into `fuzzybits_ir_pc`;
+  architecture docs record this boundary (§1). Met: readers and writers exchange `ir::handle`.
+- **R1: Semantic core.** Flat DAG semantics, explicit `edge_ref`, the narrow Boolean opcode set, target observables,
+  literal and parameter probability sources, builder and finalization, read-only consumption. Met, except two checks
+  at sealing (#297): ids and offsets beyond 32 bits (§2), and op codes outside §4.
+- **R2: Physical views.** CSR, topological, kind-bucket and schedule views, kept derived or cached, none of them
+  canonical identity (§8). Not started (#146); the base storage's columns are CSR-like.
+- **R3: External risk-model ingestion.** Convert the supported external risk-model subset; emit diagnostics and
+  unsupported placeholders for deferred semantics (§13). Partly met: CAFTA FTP reaches `ir::pc` through `ir::pra` and
+  the lowering (#180, #181), which takes literal probabilities only and stops with an error on parameter and
+  unsupported expressions. OpenPSA MEF input goes through SCRAM's PDAG, not `ir::pc` (#148).
+- **R4: Expression RFC.** Freeze evaluator context, domains, units and random-variable identity; add the expression DAG
+  only after the RFC (§10). Not started (#153).
+- **R5: CCF RFC.** Add CCF declarations, the expansion transform, provenance and projection semantics (§11). Not
+  started (#153).
+- **R6: Transform API.** Add transform reports and memory budgets; replace ad hoc preprocessing only after semantic
+  parity and projection behavior are proven (§12). Partly met: the passes return part of the §12 report and run as
+  levels C0 and C1 ([`ir-pc-passes.md`](ir-pc-passes.md)); no memory budget exists. C2 and C3 are #147; MEF input goes
+  through SCRAM's preprocessing.
+- **R7: Serialization.** Specify external serializers as mappings; add import and export after the semantic PC is
+  stable (§14). Partly met: `.pcfb` ([`pc-pcfb.md`](pc-pcfb.md)) and AIGER (`src/io/aiger`) read and write `ir::pc`;
+  nombrilo converts to and from `.pcfb` without `ir::pc` (#146).
+- **R8: Modules.** Add subcircuits and modules only after instance semantics, port binding, id scope, CCF, targets and
+  flattening are fixed (§15). Not started; not tracked.
 
 ## 17) Explicit Non-Commitments
 

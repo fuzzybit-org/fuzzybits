@@ -86,10 +86,10 @@ struct corpus_project final {
     std::vector<std::filesystem::path> files;
 };
 
-// Public corpus: every file under input/ftp/synthetic/ and tests/testdata/
-// is a project. Vendor CAFTA/MHTGR/G-PWR FTP models are not in this public
-// tree (#38); every directory with .ftp files under
-// FUZZYBITS_PRIVATE_FIXTURES_DIR is read as one project, labelled by index only.
+// Public corpus: every file under input/ftp/synthetic/ and src/io/ftp/tests/testdata/
+// is a project. Vendor-exported FTP models are not in this repository (#38); every
+// directory with .ftp files under FUZZYBITS_PRIVATE_FIXTURES_DIR is read as one
+// project, labelled by index only.
 [[nodiscard]] auto ftpCorpus() -> std::vector<corpus_project> {
     std::vector<std::filesystem::path> files;
     collectFtpFiles(projectRoot() / "input" / "ftp" / "synthetic", files);

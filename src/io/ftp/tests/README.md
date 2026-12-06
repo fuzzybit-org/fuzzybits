@@ -9,19 +9,19 @@
   punctuation, checked against a renamed copy of the model), ASCII case in names, keywords and the `I` flag,
   `;` comments, gate lines versus continuations, value forms, the value `-1`, `MAXSIZE`, ignored tokens,
   control bytes and the byte-order mark ([docs/ftp-input.md](../../../../docs/ftp-input.md#grammar)).
-- `write_tests.cc`: the `ir::pc` to FTP writer. Public fixtures live in `tests/testdata/` and
+- `write_tests.cc`: the `ir::pc` to FTP writer. Public fixtures live in `testdata/` beside this file and
   `input/ftp/synthetic/`; each is read, lowered (`src/compile/ftp/tests/support.h`), written and re-read to a
   stable checksum.
 - `src/compile/ftp/tests`: `fzb compile` on the conformance fixtures, options, config, report and metadata.
 
-CAFTA / MHTGR / G-PWR / other vendor FTP models are **not** in this repository (see fuzzybits#38).
+Vendor-exported FTP models are not in this repository (#38).
 With `FUZZYBITS_PRIVATE_FIXTURES_DIR` set, every directory below it holding `.ftp` files joins the
 round-trip corpus as one project, and every `ftp/<MODEL>/` with a `<MODEL>.card.json` is read and
 compared with the card's `structure` under its `policy.duplicate_import`. Only pass/fail, mismatching
-field names and read times are printed:
+field names and read times are printed. `--private` sets the variable in a `ws.sh` workspace:
 
 ```
-FUZZYBITS_PRIVATE_FIXTURES_DIR=/path/to/private-fixtures ctest -R fuzzybits_io_ftp_tests
+scripts/dev/ws.sh test <ws> 'fuzzybits_io_ftp_tests' --private=extern/private-fixtures --tail 40
 ```
 
 Without the variable the private case `SKIP`s.

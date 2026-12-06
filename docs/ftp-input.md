@@ -5,17 +5,17 @@ that does not go through SCRAM code:
 
 ```text
 *.ftp ──► io::ftp project reader ──► ir::pra::model
-      ──► quantification config (flags, --config FILE, model attributes)
+      ──► quantification config (flags, --config FILE, built-in defaults)
       ──► compile::pra_to_pc::lower ──► ir::pc::circuit + pc_projection
-      ──► ir::pc passes (-c 0 | -c 1), per-target semantics
+      ──► ir::pc passes (-c 0 | -c 1), per-target query kinds
       ──► target and event names composed through the pass maps
       ──► io::pcfb writer ──► .pcfb
 ```
 
 Sources: `src/io/ftp` (reader, ids `io.ftp.*`), `src/compile/pra_to_pc` (lowering, `compile.pra_to_pc.*`),
 `src/ir/pc/passes` ([passes](ir-pc-passes.md), `pc.*`), `src/io/pcfb` (writer, `io.pcfb.*`) and the driver in
-`src/compile/ftp` (ids `compile.ftp.*`). Design background: [`pra-pc-ir-architecture.md`](pra-pc-ir-architecture.md),
-[`IR-PRA-REQUIREMENTS.md`](IR-PRA-REQUIREMENTS.md), [`rfc/monotone-hull-queries.md`](rfc/monotone-hull-queries.md).
+`src/compile/ftp` (ids `compile.ftp.*`). Design background: [`IR-PRA-REQUIREMENTS.md`](IR-PRA-REQUIREMENTS.md),
+[`rfc/monotone-hull-queries.md`](rfc/monotone-hull-queries.md).
 
 ## Inputs
 
@@ -28,26 +28,30 @@ fzb compile project_dir/ --kind hull --hull-literals plain
 A file is FTP when it ends in `.ftp` (any case), or is text (no NUL byte, not XML) with a line `ENDTREE`; a directory is
 FTP when it holds a `*.ftp` file, and all of them are read. Several inputs form one project: the files are sorted by
 path, repeated paths dropped, and read as their ordered union (sections do not continue from one file into the next).
-Mixing FTP and non-FTP inputs is an error. MEF and nombrilo inputs are unchanged.
+Mixing FTP and non-FTP inputs is an error. Other inputs take the nombrilo or MEF path ([nombrilo.md](nombrilo.md#cli)).
 
 ## Supported features
 
-| FTP construct | Meaning in `ir::pra` |
-|---|---|
-| `NAME + ops`, `NAME * ops`, `NAME k ops` (other lines continue the open gate) | OR, AND and k-out-of-n gates, with file and line |
-| `-name` operand | complemented operand; on a basic event always also marked `literal` (Boolean-neutral: only hull queries read the mark, see `--hull-literals`); on a gate never marked, always a negation |
-| `ENDTREE` | closes the tree section, which comes first in each file |
-| `IMPORT` records `value name [flags]` | basic events with literal probabilities; the value `-1` is probability 1 (a warning) |
-| `I` flag | initiating event; its value is a frequency, of any magnitude ([Initiating-event frequencies](#initiating-event-frequencies)) |
-| `PROCESS names` | primary targets; without `PROCESS`, the root gates (a warning) |
-| `LIMIT x` | recorded in the metadata only; never a truncation in this path |
-| `MAXSIZE n` (outside a tree section) | the cut-set order limit, recorded like `LIMIT` (`ftp.maxsize`); never applied |
-| `**CHAR32`, `**FTITLE:`, `*XEQ` and other `*` lines | project attributes, not interpreted |
-| `;` | a comment to the end of the line, except in `*` lines |
+| FTP construct | Meaning in `ir::pra` | Class |
+|---|---|---|
+| `NAME + ops`, `NAME * ops`, `NAME k ops` (other lines continue the open gate) | OR, AND and k-out-of-n gates, with file and line | core |
+| `-name` operand | complemented operand; on a basic event always also marked `literal` (Boolean-neutral: only hull queries read the mark, see `--hull-literals`); on a gate never marked, always a negation | core |
+| `ENDTREE` | closes the tree section, which comes first in each file | `io.ftp.missing-endtree`, `io.ftp.misplaced-gate` |
+| `IMPORT` records `value name [flags]` | basic events with literal probabilities, with the file and line of each record; the value `-1` is probability 1 (a warning) | core |
+| `I` flag | initiating event; its value is a frequency, of any magnitude ([Initiating-event frequencies](#initiating-event-frequencies)) | core |
+| other import flags | the event's attribute `ftp.import_flag`, with a warning | extension (`io.ftp.unknown-import-flag`) |
+| an event imported twice | `--duplicate-import last` (the default) or `first` keeps one record, with a warning that names every record; `error` rejects it. An `I` on any record is kept | diagnosable (`io.ftp.duplicate-import`) |
+| a name that is neither a gate nor imported | an error, never an implicit probability of 1 | `io.ftp.undefined-reference` |
+| `PROCESS names` (continued on following name-only lines) | primary targets | core |
+| no `PROCESS` | the root gates are the primary targets (a warning) | diagnosable (`io.ftp.missing-process`) |
+| `LIMIT x` | the project attribute `ftp.limit`, recorded in the metadata only ([`.pcfb` metadata](#pcfb-metadata)); never a truncation in this path | extension |
+| `MAXSIZE n` (outside a tree section) | the cut-set order limit: a model attribute (`ftp.maxsize`) shown by `fzb inspect`; never applied, not written to the `.pcfb` | extension |
+| `**CHAR32`, `**FTITLE:`, `**DBNAME:`, `*XEQ` and other `*` lines | the project attribute `ftp.header` (the whole line, in order), not interpreted | extension |
+| `;` | a comment to the end of the line, except in `*` lines | — |
 
-An event imported twice is resolved by `--duplicate-import last|first` (a warning that names every record) or rejected
-(`error`); an `I` on any record is kept. A name that is neither a gate nor imported is an error, never an implicit
-probability of 1. Unknown import flags are kept with a warning.
+Class, as [IR-PRA-REQUIREMENTS.md](IR-PRA-REQUIREMENTS.md) asks of every reader: `core` is read without loss, `extension`
+is kept as an attribute, `diagnosable` is a loss or choice the reader reports with the id shown, a bare id is the error
+the reader raises, and `—` is not model content.
 
 ### Grammar
 
@@ -74,15 +78,18 @@ fixtures check each rule.
   another case is `io.ftp.gate-imported`.
 - **Gate lines and continuations.** A line `NAME op ...` (op `+`, `*` or an integer k) defines a gate wherever it
   starts. Any other line in the tree section continues the operand list of the open gate, indented or not.
+- **Sections.** A `*` header line, a keyword line or a gate line ends an `IMPORT` section, so records after a header
+  line or after `LIMIT` belong to no section (`io.ftp.import-without-header`); any other line in an `IMPORT` section
+  that is not a record is `io.ftp.invalid-line`. A header line may appear anywhere, between gate lines too, and
+  does not end the tree section.
 - **Values** are `[+-]? (d+ ('.' d*)? | '.' d+) ([EeDd] [+-]? d+)?`: `1.`, `.5`, `1.E-02` and `1.0D-01` are
   values; `.`, `5E`, `0,5`, `0x1`, `inf` and `nan` are not. A value too small for a double (`1E-400`) is 0. The value
   exactly `-1` (`-1`, `-1.0`, `-1.000000E+00`) marks an event at probability 1: it is read as 1 with
   `io.ftp.minus-one-value`. Any other negative value, and a value above 1 on an event without the `I` flag, is
   `io.ftp.invalid-probability`.
 
-Still errors, by choice: a name that is neither a gate nor imported (never an implicit probability of 1), a second
-definition of a gate, an empty gate, k above the operand count, `+A` written for `+ A`, and a value above 1 on an
-event without the `I` flag. Each of these is a mistake that would otherwise change the model without a trace.
+The reader also rejects, by choice, a second definition of a gate, an empty gate, k outside `1..n`, and `+A` written for
+`+ A`. Each of these is a mistake that would otherwise change the model without a trace.
 
 ## Options
 
@@ -96,7 +103,7 @@ event without the `I` flag. Each of these is a mistake that would otherwise chan
 | `--hull-literals split\|fixed\|plain` | how hull queries read marked literals (every `-EVENT`): an atom of its own, a fixed event (Rauzy's ω_L), or an ordinary complement (the plain hull). Only with a hull query | `split` |
 | `--hull-max-initiators N\|none` | the initiator rule of hull queries: every hull query is ANDed with the delete term of more than N initiating events in its cone; probability queries never are. A count needs a hull query and `--initiator-values probability` | `none` |
 | `--initiator-values per-year\|per-month\|per-week\|per-day\|per-hour\|probability` | what `I` values are: frequencies in that unit, each target one conditioned query per initiating event in its cone, grouped as its frequency; or `probability`: values up to 1 are probabilities, above 1 an error | `per-year` |
-| `-c 0\|1` | the `ir::pc` passes: `0` none; `1` constant folding of literal 0 and, without hull queries, 1; propagation; single-input elimination; coalescing. Levels 2 to 8 are the SCRAM preprocessing levels of MEF input | `1` |
+| `-c 0\|1` | the `ir::pc` compilation level: `0` runs no pass, `1` the C1 schedule ([ir-pc-passes.md](ir-pc-passes.md#levels)). Levels 2 to 8 are the SCRAM preprocessing levels of MEF input | `1` |
 | `--config FILE` | quantification config (JSON, below); flags override it | none |
 | `--report FILE` | JSON report: effective settings, lowering transform report, pass reports, sizes, timings, every diagnostic; native `fzb` also writes it when the compile fails | none |
 | `-o FILE` | output path | `<model name>.pcfb` |
@@ -137,7 +144,7 @@ Every key is optional and unknown keys are an error (`compile.ftp.invalid-config
 no target asks for the hull. A target is a name or an object with `name`, `subject` (`domain_target`, `gate` or
 `basic_event`; default: looked up in that order), `kinds` and `hull`; a target's `hull` replaces the top-level one, and
 a target with `hull` must ask for the hull. `initiator_values` takes the values of the flag. Overrides are an object of
-`name: true|false|1|0` or an array of `{name, value, kind}`. TOML is not read yet.
+`name: true|false|1|0` or an array of `{name, value, kind}`.
 
 ## Query kinds and the `.pcfb` writer
 
@@ -149,15 +156,16 @@ without complements.
 `--kind hull` asks for the monotone hull instead: complements are delete terms, the reading of cut-set tools that
 remove the cut sets containing a cut set of a complemented gate ([RFC](rfc/monotone-hull-queries.md)). It is a
 different quantity wherever the target's cone has a complement. A hull query is written as a
-`MONOTONE_HULL_PROBABILITY` query (pcfb 1.2, schema minor 2); a file with probability queries only stays at minor 1.
+`MONOTONE_HULL_PROBABILITY` query (pcfb 1.2); see [pc-pcfb.md](pc-pcfb.md#query-kinds) for the minor a file declares.
 A target may ask for both kinds: one query per kind, both named after the target, on one tensor unless the hull query
 holds the initiator rule. Each query has its own target binding in the lowering and its own entry in the report and in
 `compile.options`. The compiler adapts to the query kind: it skips the passes that do not preserve a hull
-(`fold_unit_probability`) and guards the split literals ([passes](ir-pc-passes.md)). The runtime estimator for hull
-queries is #183: until then `fzb run`, `fuzzybits.run` and `fzb inspect --exact` refuse a file with a hull query
-(`pcfb.unsupported-query-kind`). `fzb inspect` and `fuzzybits.inspect` list each query's kind (`query_kinds`).
+(`fold_unit_probability`) and guards the split literals ([passes](ir-pc-passes.md)). `fzb run`, `fuzzybits.run` and
+`fzb inspect --exact` refuse a file with a hull query (`pcfb.unsupported-query-kind`,
+[pc-pcfb.md](pc-pcfb.md#query-kinds)); estimating hull queries is #183, their exact value #202. `fzb inspect` and
+`fuzzybits.inspect` list each query's kind (`query_kinds`).
 
-The `.pcfb` writer does not yet fill pcfb's per-query literal fields (#235), so a hull query can read a marked operand
+The `.pcfb` writer does not fill pcfb's per-query literal fields (#235), so a hull query can read a marked operand
 (every `-EVENT`: the reader always marks it) only as a plain complement, which is the `plain` reading. A hull target
 whose cone has marked operands is therefore refused with `split` (the default) and `fixed`, with
 `compile.pra_to_pc.hull-literals-unsupported` per target and `compile.ftp.hull-literals-unsupported`, which names the
@@ -190,9 +198,9 @@ F(T) = Σ_i f_i · P(T | I_i = TRUE, I_j = FALSE for j ≠ i)
 ```
 
 - The lowering writes one query per initiating event: the target with `I_i` set TRUE and the cone's other initiating
-  events FALSE (constants, as with `--override`). Query `i` is named `<target>|<initiator>` and records
-  `compile.query.<i>.initiator` and `.initiator_frequency`. With `--kind hull` each conditioned query is a hull query:
-  `F` uses the hull of each conditioned target.
+  events FALSE (constants, as with `--override`). Each such query is named `<target>|<initiator>` and records its
+  initiator and frequency ([pc-pcfb.md](pc-pcfb.md#query-kinds)). With `--kind hull` each conditioned query is a hull
+  query: `F` uses the hull of each conditioned target.
 - The `.pcfb` file holds a query group per target and kind (pcfb `SubCircuit.query_groups`, spec §5.4): the target's
   name, the unit, and the terms `(query, f_i)`. The queries stay ordinary probability queries, so a runtime that does
   not read groups still answers each of them correctly.
@@ -211,11 +219,10 @@ F(T) = Σ_i f_i · P(T | I_i = TRUE, I_j = FALSE for j ≠ i)
 - The initiator rule is not used: each conditioned query has exactly one initiating event TRUE, which is what the rule
   approximates in cut sets. `--hull-max-initiators N` with frequencies is an error (`none` is accepted).
 
-`--initiator-values probability` keeps the earlier reading: values up to 1 are probabilities (note
-`compile.pra_to_pc.frequency-as-probability`), values above 1 are rejected (`compile.pra_to_pc.frequency-out-of-range`),
-and hull queries may take the initiator rule. The conformance fixtures that tag probabilities with `I` (`initiator_rule`,
-`imports_tags_duplicates`, `multi_file_project`) are checked this way; `input/ftp/frequency/` holds the models of #243
-with their frequencies.
+With `--initiator-values probability`, values up to 1 are probabilities (note `compile.pra_to_pc.frequency-as-probability`),
+values above 1 are rejected (`compile.pra_to_pc.frequency-out-of-range`), and hull queries may take the initiator rule.
+The conformance fixtures, several of which tag probabilities with `I`, are checked this way; `input/ftp/frequency/` holds
+the models of #243 with their frequencies.
 
 ## `.pcfb` metadata
 
@@ -223,15 +230,15 @@ with their frequencies.
 |---|---|
 | `general.source_format` | `cafta-ftp` |
 | `general.source_sha256` | SHA-256 of the file contents concatenated in sorted path order (32 bytes; `fzb inspect --json` prints hex) |
-| `general.model_name` | project name, else the input directory name, else the first sorted file's stem |
-| `compile.query.<i>.target`, `.literal_mode`, `.max_initiators_per_cutset`, `.initiator`, `.initiator_frequency` | per query `i` in file order: the target it observes (the name without `\|<initiator>`); for a hull query its reading of marked literals (`split`, `fixed`, `plain`) and the initiator rule when its delete term is lowered into the query's target; for a conditioned query its initiating event and frequency (written by the `.pcfb` writer). The kind is `Query.kind` |
-| `compile.options` | JSON of the effective settings: compilation level, duplicate-import policy, the default `kinds` and `hull` parameters, `initiator_values`, the `ftp.limit` text, and per query (in file order, then watch targets) the target name, subject kind, `kind`, for a hull query `hull_literals` and, where lowered, `hull_max_initiators`, the counts of initiating and literal events, and the condition of a conditioned query; overrides |
+| `general.model_name` | the directory's name when the input is one directory, else the stem of the first file in sorted path order |
+| `compile.query.<i>.*` | per query, as listed in [pc-pcfb.md](pc-pcfb.md#query-kinds); the FTP compile sets `.max_initiators_per_cutset` only where the hull query holds the delete term |
+| `compile.options` | JSON of the effective settings: `format` (`cafta-ftp`), `compilation_level`, `duplicate_import`, the default `kinds` and `hull` parameters, `initiator_values`, `overrides`, `ftp_limit` (the `LIMIT` text, when there is one), and per query in file order (`targets`, then `watch`) the target `name`, its `subject` kind, `kind`, for a hull query `hull_literals` and, where lowered, `hull_max_initiators`, the counts `initiating_events` and `literal_events`, and for a conditioned query its `initiator` and `initiator_frequency` |
 
 Query names are the target names (the PROCESS target, gate or basic event name), and `<target>|<initiator>` for a
 conditioned query. Basic-event samples carry the event
 name and gate nodes their gate name where an output node still computes them. Names survive `-c 1`: the lowering's
-projection is composed with the pass node maps (`compose_write_options`), so a gate eliminated onto another node, a
-folded constant or an absorbed child loses its name and nothing else does.
+projection is composed with the pass node maps (`compose_write_options`), so a folded constant, an absorbed child, a
+node whose image is complemented, and a gate eliminated onto an event or onto an already named node lose their names.
 
 ## `fzb inspect` and `fuzzybits.read_project`
 
@@ -248,8 +255,8 @@ doc = fuzzybits.read_project("project_dir", duplicate_import="last")
 
 `fzb inspect` runs the project reader only: no lowering, no passes, no `.pcfb`. It takes the same inputs as
 `fzb compile` (FTP detection, directories, mixed input rejected), so a project can be validated and what the reader
-understood reviewed before compiling it. `.pcfb` inputs keep their behaviour (`--validate`, `--exact`); those two flags
-are rejected for FTP input, and the FTP flags below for `.pcfb` input.
+understood reviewed before compiling it. The `.pcfb` flags `--validate`, `--exact` and `--exposure` are rejected for FTP
+input, and the FTP flags below for `.pcfb` input.
 
 | Flag | Meaning |
 |---|---|
@@ -258,8 +265,9 @@ are rejected for FTP input, and the FTP flags below for `.pcfb` input.
 | `--strict` | exit 1 on warnings as well as errors |
 | `--counts-only` | no element names (see below) |
 
-Exit status: 0 without errors, 1 with errors (also when `--strict` and there are warnings). A usage or option error
-prints `fzb inspect: ...` to stderr and exits 1. Reader diagnostics are part of the output, on stdout.
+Exit status: 0 without errors, 1 with errors (also when `--strict` and there are warnings). A usage error prints
+`fzb inspect: ...` to stderr, and an option the parser rejects prints `Option error: ...` and the option list; either
+exits 1. Reader diagnostics are part of the output, on stdout.
 
 The JSON document (`fuzzybits.read_project` returns the same content as a dict):
 
@@ -315,6 +323,7 @@ Every diagnostic has a stable id; the report and `fzb inspect` list them with se
 | `io.ftp.unknown-import-flag`, `io.ftp.duplicate-limit`, `io.ftp.duplicate-maxsize`, `io.ftp.missing-process` | warnings |
 | `io.ftp.name-case`, `io.ftp.minus-one-value`, `io.ftp.ignored-tokens` | warnings: a name written in another letter case, a value `-1` read as 1, tokens after a keyword not read ([Grammar](#grammar)) |
 | `io.ftp.no-targets`, `io.ftp.no-files`, `io.ftp.open-failed`, `io.ftp.invalid-option` | project and option errors |
+| `io.ftp.format-mismatch`, `io.ftp.unsupported-ir` | API misuse: the reader or writer was asked for another format, or the writer was given an IR other than `ir::pc` |
 | `ir.pra.cycle`, `ir.pra.invalid-*`, `ir.pra.duplicate-name` | model validation errors |
 | `compile.ftp.invalid-option`, `compile.ftp.invalid-config`, `compile.ftp.invalid-json` | bad flag, config document or JSON |
 | `compile.ftp.unknown-target` | `--target` or `--watch` names nothing |
@@ -327,7 +336,7 @@ Every diagnostic has a stable id; the report and `fzb inspect` list them with se
 | `compile.pra_to_pc.initiator-rule-with-frequencies` | an initiator rule with frequencies (the driver reports it as `compile.ftp.invalid-option`) |
 | `compile.pra_to_pc.complement-under-negation`, `.complemented-initiator`, `.mixed-literal` | hull literal checks |
 | `pc.pipeline.incompatible-pass`, `pc.pipeline.pass-skipped`, `pc.pass.atom-split-skipped` | pass planning and skipped rewrites |
-| `io.pcfb.*` | writer errors |
+| `io.pcfb.*` | writer errors ([pc-pcfb.md](pc-pcfb.md#writer)) |
 
 The conformance fixtures in `input/ftp/conformance/` document the expected diagnostics and values; the `invalid_*`
 fixtures fail with their ids. `fzb compile --kind probability --initiator-values probability` followed by
@@ -336,8 +345,7 @@ fixtures fail with their ids. `fzb compile --kind probability --initiator-values
 ## Limits
 
 - Probabilities are literals; parameters, rates and distributions are not part of FTP.
-- Hull queries are written but not yet estimated (#183); hull targets with marked literals wait for literal atoms in pcfb.
-- `fzb inspect --exact` for hull queries (#202) is separate.
-- `--config` reads JSON only.
-- Frequencies carry one unit per project, which FTP does not record. Importance measures of frequency targets are not
-  defined yet.
+- Files with hull queries are refused by `fzb run`, `fuzzybits.run` and `fzb inspect --exact`; a hull target with marked
+  literals needs `--hull-literals plain` (#235). See [Query kinds](#query-kinds-and-the-pcfb-writer).
+- `--config` reads JSON.
+- Frequencies carry one unit per project, which FTP does not record.

@@ -7,14 +7,18 @@
     "runs_on always names a runner group with one runner per physical device:",
     "the runner serialises jobs, so the NVIDIA/AMD jobs need no concurrency groups.",
     "gpu_test_smcp: gpu.yml also tests the target's SMCP preset (shares the GPU).",
-    "diagnostics_optional: gpu-diagnostics.yml tolerates a failure."
+    "diagnostics_optional: gpu-diagnostics.yml tolerates a failure.",
+    "docker_gpus names nvidia-smi indices, which move when a host's GPUs change: gpu_name is what",
+    "nvidia-smi calls the GPU there, and gpu.yml fails when docker_gpus selects another.",
+    "Which GPU each index selects, its lock and what shares it: docs/ci-toolchain.md#gpu-hosts."
   ],
   "targets": {
     "sm70": {
       "skip_var": "SKIP_SM70",
-      "device": "Tesla V100S 32 GB (xerxes GPU 0, shared with live/dev fuzzybits-server)",
+      "device": "Tesla V100S 32 GB (xerxes)",
       "runs_on": {"group": "public-ci", "labels": ["self-hosted", "Linux", "X64", "nvidia", "sm_70", "v100s"]},
-      "docker_gpus": "device=0",
+      "docker_gpus": "device=1",
+      "gpu_name": "Tesla V100S-PCIE-32GB",
       "cuda_variant": "cuda12.8-sm70",
       "cuda_preset": "cuda-sm70",
       "gpu_test_smcp": true,
@@ -29,18 +33,20 @@
     },
     "sm86": {
       "skip_var": "SKIP_SM86",
-      "device": "RTX 3070 8 GB (xerxes GPU 1)",
+      "device": "RTX 3070 8 GB (xerxes)",
       "runs_on": {"group": "public-ci", "labels": ["self-hosted", "Linux", "X64", "nvidia", "sm_86", "rtx_3070"]},
-      "docker_gpus": "device=1",
+      "docker_gpus": "device=0",
+      "gpu_name": "NVIDIA GeForce RTX 3070",
       "cuda_variant": "cuda12.8-sm86",
       "cuda_preset": "cuda-sm86",
       "timeout_minutes": 90
     },
     "sm120": {
       "skip_var": "SKIP_SM120",
-      "device": "RTX 5060 Ti 8 GB (shelly GPU 0, shared with resident services)",
+      "device": "RTX 5060 Ti 8 GB (shelly)",
       "runs_on": {"group": "public-ci", "labels": ["self-hosted", "Linux", "X64", "nvidia", "fast", "sm_120", "rtx_5060ti_8gb"]},
       "docker_gpus": "device=0",
+      "gpu_name": "NVIDIA GeForce RTX 5060 Ti",
       "cuda_variant": "cuda12.8-sm120",
       "cuda_preset": "cuda-sm120",
       "timeout_minutes": 90
