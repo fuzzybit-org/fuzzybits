@@ -230,6 +230,24 @@ ENV CMAKE_PREFIX_PATH=/usr/local \
     AdaptiveCpp_DIR=/usr/local/lib/cmake/AdaptiveCpp \
     ACPP_COMPILER_FEATURE_PROFILE=${ACPP_COMPILER_FEATURE_PROFILE}
 
+# Python tooling for the wheel, its tests and the steps CI runs through setup-uv, so a ws.sh workspace runs them as CI
+# does: python3-venv, pip and patchelf for `inner-build.sh wheel` (auditwheel) and tests/python
+# (scripts/ci/python-pytest.sh); uv and uvx for the wheel build, the server's tests and other `uv run` / `uvx`
+# commands. After Boost, so a new uv rebuilds only this layer.
+ARG UV_VERSION=0.13.13
+ARG UV_URL=https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
+ARG UV_SHA256=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3-venv python3-pip patchelf && \
+    rm -rf /var/lib/apt/lists/* && \
+    wget -q -O /tmp/uv.tar.gz "${UV_URL}" && \
+    echo "${UV_SHA256}  /tmp/uv.tar.gz" | sha256sum -c - && \
+    tar -xzf /tmp/uv.tar.gz -C /usr/local/bin --strip-components=1 && \
+    rm /tmp/uv.tar.gz && \
+    test "$(uv --version | cut -d' ' -f2)" = "${UV_VERSION}" && \
+    uvx --version >/dev/null && \
+    python3 -m venv /tmp/venv-check && /tmp/venv-check/bin/pip --version >/dev/null && rm -rf /tmp/venv-check
+
 WORKDIR /src
 
 # Declare revision/hash ARGs after Boost so a new fuzzybits commit does not

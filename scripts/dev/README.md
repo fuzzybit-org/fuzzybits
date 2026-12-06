@@ -114,6 +114,33 @@ container. Never print, commit or paste private identifiers or values; report ag
   only through `--private=extern/private-fixtures`.
 - **What `--private` copies.** It never copies a `.git` directory or file.
 
+## Python
+
+The toolchain image has Python 3.12 with `venv` and pip, `patchelf`, and uv and uvx (`UV_VERSION` in
+`toolchain.env`), so a workspace runs CI's Python steps with CI's scripts and commands:
+
+```bash
+# tests that need no wheel (the harness, registry and docs checks)
+scripts/dev/ws.sh run <ws> --tail 40 -- 'uv run --no-project --with pytest --with pyyaml python -m pytest -q tests/python/test_hw_targets.py'
+# all of tests/python with the python-generic job's scripts: the wheels, then the tests against the cp312 wheel
+scripts/dev/ws.sh run <ws> --tail 20 -- 'scripts/ci/inner-build.sh generic wheel'
+scripts/dev/ws.sh run <ws> --tail 40 -- 'bash scripts/ci/python-pytest.sh'
+# the server's tests without the engine, with server.yml's commands
+scripts/dev/ws.sh run <ws> --tail 40 -- 'cd tools/server && uv sync --frozen --extra dev --no-install-package fuzzybits && uv run --no-sync pytest -m "not native" -q'
+```
+
+The containers differ from CI's:
+
+- CI runs `python-pytest.sh` in a clean `ubuntu:24.04` container, which proves the wheel bundles its libraries.
+  A workspace runs it in the toolchain image, where AdaptiveCpp's libraries (`/usr/local/lib`) and ROCm's
+  (`/etc/ld.so.conf.d/rocm.conf`) are on the loader path: a wheel that fails to bundle one of them passes here and
+  fails in CI. The script's `apt-get` also changes the workspace.
+- `server.yml` runs the server's tests on a uv-managed Python 3.12 (`uv python install 3.12`); the command above uses
+  the image's system Python 3.12 unless you install that first.
+
+`/src` is a copy without git metadata, so `scripts/ci/clang-format.sh` refuses to run there: check formatting
+on the host ([CONTRIBUTING.md](../../CONTRIBUTING.md#changes-docs-and-licensing)).
+
 ## Images
 
 The image is the immutable toolchain tag CI publishes for the checkout's toolchain

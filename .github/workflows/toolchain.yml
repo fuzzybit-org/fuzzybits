@@ -107,6 +107,9 @@ jobs:
             echo "BOOST_VERSION=${BOOST_VERSION}"
             echo "BOOST_URL=${BOOST_URL}"
             echo "BOOST_SHA256=${BOOST_SHA256}"
+            echo "UV_VERSION=${UV_VERSION}"
+            echo "UV_URL=${UV_URL}"
+            echo "UV_SHA256=${UV_SHA256}"
             echo "TOOLCHAIN_SHA=${sha}"
           } >> "${GITHUB_ENV}"
 
@@ -163,6 +166,9 @@ jobs:
             BOOST_VERSION=${{ env.BOOST_VERSION }}
             BOOST_URL=${{ env.BOOST_URL }}
             BOOST_SHA256=${{ env.BOOST_SHA256 }}
+            UV_VERSION=${{ env.UV_VERSION }}
+            UV_URL=${{ env.UV_URL }}
+            UV_SHA256=${{ env.UV_SHA256 }}
             FUZZYBITS_REVISION=${{ github.sha }}
             TOOLCHAIN_SHA=${{ env.TOOLCHAIN_SHA }}
           labels: |

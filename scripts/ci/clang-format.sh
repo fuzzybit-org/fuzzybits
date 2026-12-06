@@ -34,6 +34,11 @@ files=()
 if (( $# )); then
   files=("$@")
 else
+  # Without a git checkout (a ws.sh workspace's /src) the file list would be empty and the check would pass unchecked.
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "clang-format.sh: ${root} is not a git checkout; run it in one or pass the files to check" >&2
+    exit 2
+  fi
   while IFS= read -r -d '' f; do
     files+=("${f}")
   done < <(git ls-files -z -- '*.h' '*.hpp' '*.cc' '*.cpp' '*.tpp' '*.inl' \

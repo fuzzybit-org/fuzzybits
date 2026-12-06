@@ -24,6 +24,7 @@ CUDA SMCP (`cuda:sm_NN`). A `minimal` AdaptiveCpp cannot configure `generic`;
 | ROCm | `ROCM_VERSION` from repo.radeon.com: HIP runtime (CLR), HSA, comgr/hipRTC, device bitcode, `hip-dev` headers (unpacked without its `rocm-llvm`/`hipcc` deps) |
 | AdaptiveCpp | `ACPP_REF` (`ACPP_COMMIT`), CUDA + HIP + OpenMP backends, **no** OpenCL / Level Zero / oneAPI |
 | Boost | `BOOST_VERSION` static+PIC, CMake package in `/usr/local` (`BOOST_URL`, `BOOST_SHA256`) |
+| Python tooling | `python3-venv`, `python3-pip`, `patchelf`; uv and uvx `UV_VERSION` from GitHub releases (`UV_URL`, `UV_SHA256`), for the wheel build, `tests/python` and the server's tests ([workspaces](../scripts/dev/README.md#python)) |
 
 The HIP backend serves AMD GPUs only through the generic (SSCP) target:
 `libllvm-to-amdgpu.so` links the JIT output with hipRTC → comgr, so no ROCm
@@ -282,10 +283,13 @@ without it). Which GPU each index is, and how that is kept true: [GPU hosts](#gp
 5. `BOOST_URL` / `BOOST_SHA256` / `BOOST_VERSION` must stay ≥ `BOOST_MIN_VERSION`
    (1.87/1.88 break AdaptiveCpp CUDA SMCP). Update the FetchContent `URL` and
    `URL_HASH` in `cmake/FindBoost.cmake` with them: it does not read the pins.
-6. Merge to `develop`. The toolchain workflow rebuilds and retags
+6. `UV_VERSION` / `UV_URL` / `UV_SHA256` name a uv release and its x86_64 tarball's digest:
+   `gh api repos/astral-sh/uv/releases/tags/<version> --jq '.assets[] | select(.name == "uv-x86_64-unknown-linux-gnu.tar.gz") | .digest'`.
+   Update the `ARG` defaults in `docker/toolchain.Dockerfile` with them.
+7. Merge to `develop`. The toolchain workflow rebuilds and retags
    `<ACPP_REF>-generic` / `-cuda12.8`. Previous immutable
    `<ACPP_REF>-*-<oldsha>` tags remain.
-7. `BOOST_INCLUDE_LIBRARIES` has four copies: `CMakeLists.txt`, the `ARG` in
+8. `BOOST_INCLUDE_LIBRARIES` has four copies: `CMakeLists.txt`, the `ARG` in
    `docker/toolchain.Dockerfile`, the macOS jobs' `env` in
    `.github/workflows/macos.yml` and the default in
    `scripts/ci/macos-boost-build.sh`. Add a Boost library to all four, or CI
