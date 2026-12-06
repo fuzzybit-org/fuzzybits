@@ -240,13 +240,14 @@ xerxes exposes **two** physical GPUs to Docker. Runners do not isolate
 `CUDA_VISIBLE_DEVICES` / `NVIDIA_VISIBLE_DEVICES` (both unset). `gpu.yml`
 selects devices with `docker run --rm --gpus device=<n>` using **nvidia-smi /
 NVML** ordinals (same as the harness table). CUDA's default FASTEST_FIRST
-ordering is the reverse on this host — never derive `device=N` from CUDA
-ordinals:
+ordering differs on this host — never derive `device=N` from CUDA ordinals.
+The GPU mapping probe fails when an index selects another GPU than the
+registry's `gpu_name`:
 
 | Job | Runner (group `public-ci`) | `--gpus` | Device inside the container |
 | --- | --- | --- | --- |
-| `sm70` (generic then cuda-sm70) | `sm_70`, `v100s` (`fzb-xerxes-5`) | `device=0` | Tesla V100S-PCIE-32GB |
-| `sm86` | `sm_86`, `rtx_3070` (`fzb-xerxes-3`) | `device=1` | NVIDIA GeForce RTX 3070 |
+| `sm70` (generic then cuda-sm70) | `sm_70`, `v100s` (`fzb-xerxes-5`) | `device=1` | Tesla V100S-PCIE-32GB |
+| `sm86` | `sm_86`, `rtx_3070` (`fzb-xerxes-3`) | `device=0` | NVIDIA GeForce RTX 3070 |
 | `sm120` | `sm_120`, `fast`, `rtx_5060ti_8gb` (`shelly-1`) | `device=0` | NVIDIA GeForce RTX 5060 Ti |
 | sm_75 / `fzb-xerxes-4` | excluded (`gpu-runners`) | — | that group does not serve public repositories |
 

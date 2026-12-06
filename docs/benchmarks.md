@@ -423,9 +423,9 @@ accuracy pass. In A/B, **head timeout / base ok is a regression
 
 | target | host (docker context) | device | time? |
 |---|---|---|---|
-| `v100s` | xerxes `--gpus device=0` (NVML GPU 0, PCI 42:00.0) | Tesla V100S | yes; shared with live/dev fuzzybits-server + **report-only**; take `/tmp/gpu-lock-xerxes-0` |
-| `rtx3070` | xerxes `--gpus device=1` (NVML GPU 1, PCI 43:00.0) | RTX 3070 | yes; shared (`shared_device`) + **report-only** screen; take `/tmp/gpu-lock-xerxes-1` |
-| `rtx3070-isolated` | same device as `rtx3070` | RTX 3070 | yes; **exclusive**, blocking; take `/tmp/gpu-lock-xerxes-1` |
+| `v100s` | xerxes `--gpus device=1` (NVML GPU 1, PCI 42:00.0) | Tesla V100S | yes; shared with a resident llama-server + **report-only**; take `/tmp/gpu-lock-xerxes-1` |
+| `rtx3070` | xerxes `--gpus device=0` (NVML GPU 0, PCI 06:00.0) | RTX 3070 | yes; shared (`shared_device`, live/dev fuzzybits-server) + **report-only** screen; take `/tmp/gpu-lock-xerxes-0` |
+| `rtx3070-isolated` | same device as `rtx3070` | RTX 3070 | yes; **exclusive**, blocking; take `/tmp/gpu-lock-xerxes-0` |
 | `rtx5060ti` | shelly `--gpus device=0` (NVML GPU 0, sm_120) | RTX 5060 Ti 8 GB | yes; shared + **report-only**; take `/tmp/gpu-lock-shelly-0` |
 | `gfx1012` | bubs (`bubs-mbp`), no `--gpus`: `scripts/ci/amd-docker-args.sh` → `/dev/kfd` + render node + render gid; backend `hip` | Radeon Pro 5500M 8 GB (Navi 14, RDNA1) | yes; shared + **report-only**; take `/tmp/gpu-lock-bubs-amd-0` |
 | `cpu` | gateway | i7-9700, 8 cores | yes |
@@ -827,8 +827,8 @@ python3 -m benchmarks.history publish --results /tmp/merged.json --dest /path/to
 Older entries are never rewritten; a rerun adds a timestamped file
 (`…Z-2.json`). The workflow uses per-GPU concurrency groups
 `gpu-xerxes-v100s` / `gpu-xerxes-3070` / `gpu-shelly-5060ti` (same as
-runtime-image smoke) plus the harness locks `/tmp/gpu-lock-xerxes-0` (V100S,
-`device=0`), `/tmp/gpu-lock-xerxes-1` (RTX 3070, `device=1`), and
+runtime-image smoke) plus the harness locks `/tmp/gpu-lock-xerxes-1` (V100S,
+`device=1`), `/tmp/gpu-lock-xerxes-0` (RTX 3070, `device=0`), and
 `/tmp/gpu-lock-shelly-0` (RTX 5060 Ti, `device=0`).
 
 Until GitHub Pages is enabled (**Settings → Pages → Build and deployment →
