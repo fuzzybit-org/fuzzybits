@@ -164,6 +164,17 @@ drop_paths() {
   done
 }
 
+# Copies NUL-separated paths from stdin to stdout, dropping those that do not exist: `git ls-files -c` lists a tracked
+# file deleted from the worktree until the deletion is committed, and tar fails on it.
+drop_missing() {
+  local f
+  while IFS= read -r -d '' f; do
+    if [[ -e "${f}" || -L "${f}" ]]; then
+      printf '%s\0' "${f}"
+    fi
+  done
+}
+
 do_sync() {
   local name="$1" wt="$2" wipe="$3" cname p
   cname="$(container_of "${name}")"
@@ -181,9 +192,11 @@ do_sync() {
   if tar --version 2>/dev/null | grep -q bsdtar; then
     tar_flags=(--no-mac-metadata --no-xattrs "${tar_flags[@]}")
   fi
-  (cd "${wt}" && git ls-files -co --exclude-standard -z | drop_paths ${skip[@]+"${skip[@]}"} |
+  if ! (cd "${wt}" && git ls-files -co --exclude-standard -z | drop_paths ${skip[@]+"${skip[@]}"} | drop_missing |
     tar "${tar_flags[@]}" 2>/dev/null) |
-    in_ws "${cname}" 'mkdir -p /src && tar -C /src -xf -' -i
+    in_ws "${cname}" 'mkdir -p /src && tar -C /src -xf -' -i; then
+    die "copying ${wt} into ${name}'s /src failed"
+  fi
 }
 
 copy_private() {
